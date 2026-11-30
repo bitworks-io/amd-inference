@@ -537,7 +537,7 @@ function Show-FastLlmUiFluentRecipeChooser {
     $variant = [string] $script:identifiedVariant
     $shown = @(Get-FastLlmUiChooserRows -Rows @($Rows) -ExperimentalComponents $switchValue -Variant $variant)
     # What the list lacks is said out loud (an unidentified card, no setup for this card, the switch on without any experimental setup).
-    $script:chooserNotice = [string] (Get-FastLlmUiChooserNotice -Shown $shown -ExperimentalComponents $switchValue -Variant $variant)
+    $script:chooserNotice = [string] (Get-FastLlmUiChooserNotice -Shown $shown -ExperimentalComponents $switchValue -Variant $variant -RemoteSession:(Test-FastLlmUiRemoteSession))
     if ($script:chooserNotice) { $script:statusLabel.Text = $script:chooserNotice }
     if ($shown.Count -eq 0) { return $null }
     $scale = Get-FastLlmUiFluentDialogScale -Owner $script:form

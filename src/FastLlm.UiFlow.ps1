@@ -578,10 +578,27 @@ function Get-FastLlmUiConsentRows {
     return $rows.ToArray()
 }
 
-# What the chooser tells the user when it has fewer rows than they expect (or none).
+# True when the window runs in a Remote Desktop session (Windows can hide the graphics card from the apps of such a session). False when the check is
+# not available (a Mac test run has no System.Windows.Forms) and on any error: it never throws.
+function Test-FastLlmUiRemoteSession {
+    try {
+        $type = 'System.Windows.Forms.SystemInformation' -as [type]
+        if ($null -eq $type) { return $false }
+        return [bool] $type::TerminalServerSession
+    }
+    catch { return $false }
+}
+
+# What the chooser tells the user when it has fewer rows than they expect (or none). Pure: whether the window runs in a Remote Desktop session
+# is the caller's answer (Test-FastLlmUiRemoteSession), and it only adds a sentence to the unidentified-card notice.
 function Get-FastLlmUiChooserNotice {
-    param([object[]] $Shown, [string] $ExperimentalComponents = 'off', [string] $Variant)
-    if ([string]::IsNullOrWhiteSpace($Variant)) { return 'This card was not identified, so no setup can be offered for it. Nothing was changed.' }
+    param([object[]] $Shown, [string] $ExperimentalComponents = 'off', [string] $Variant, [switch] $RemoteSession)
+    if ([string]::IsNullOrWhiteSpace($Variant)) {
+        $remoteSentence = 'You are using Remote Desktop, where Windows can hide the graphics card from FastLLM. Open FastLLM on the PC itself to choose a setup.'
+        $notice = 'This card was not identified, so no setup can be offered for it. Nothing was changed.'
+        if ($RemoteSession) { $notice = $notice + ' ' + $remoteSentence }
+        return $notice
+    }
     $parts = New-Object 'System.Collections.Generic.List[string]'
     $rows = @($Shown | Where-Object { $_ })
     if ($ExperimentalComponents -ceq 'on' -and @($rows | Where-Object { $_.experimental }).Count -eq 0) {
