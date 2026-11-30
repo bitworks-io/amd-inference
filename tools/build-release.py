@@ -180,11 +180,12 @@ def lineage_recipe_ids(recipes_bytes):
     return sorted(str(r.get("id")) for r in recipes if isinstance(r, dict) and isinstance(r.get("evidence"), dict) and r["evidence"].get("measuredModel"))
 
 
-# A reviewed, recorded owner decision to ship named lineage recipes on stable anyway. Versioned in the repo, never packaged
-# (release/ is not in TREES), read only for a stable build.
+# A reviewed, recorded owner decision to ship named lineage recipes on stable anyway, for ONE named release. Versioned in the repo,
+# never packaged (release/ is not in TREES), read only for a stable build. v2 binds it to that release's version: a stable build of
+# any other version refuses, so an override can never carry over to the next release.
 LINEAGE_OVERRIDE_FILE = "release/stable-lineage-override.json"
-LINEAGE_OVERRIDE_SCHEMA = "fastllm.stable-lineage-override.v1"
-LINEAGE_OVERRIDE_KEYS = frozenset({"schema", "recipeIds", "reason", "approvedAtUtc", "scope"})
+LINEAGE_OVERRIDE_SCHEMA = "fastllm.stable-lineage-override.v2"
+LINEAGE_OVERRIDE_KEYS = frozenset({"schema", "version", "recipeIds", "reason", "approvedAtUtc", "scope"})
 LINEAGE_OVERRIDE_PROVENANCE = "stable-lineage-override.provenance.json"   # written beside the package in <out>, never packaged
 
 
@@ -205,6 +206,8 @@ def load_lineage_override(root):
         raise BuildError("the stable lineage override must have exactly the keys " + ", ".join(sorted(LINEAGE_OVERRIDE_KEYS)))
     if document["schema"] != LINEAGE_OVERRIDE_SCHEMA:
         raise BuildError("the stable lineage override schema must be " + LINEAGE_OVERRIDE_SCHEMA)
+    if not isinstance(document["version"], str) or not VERSION_RE.match(document["version"]):
+        raise BuildError("the stable lineage override version must be the one release it covers, YYYY.MM.DD.N")
     ids = document["recipeIds"]
     if (not isinstance(ids, list) or not ids or len(set(map(str, ids))) != len(ids)
             or not all(isinstance(i, str) and i.strip() == i and i for i in ids)):
@@ -218,14 +221,17 @@ def load_lineage_override(root):
     return document
 
 
-def check_stable_recipe_lineage(files, channel, override=None):
+def check_stable_recipe_lineage(files, channel, override=None, version=None):
     """A stable package never carries a recipe whose expected numbers were measured on a previous file revision. A canary may.
 
-    On stable, an override (load_lineage_override) lets exactly the recipes it lists through: an unlisted lineage recipe still
-    refuses, and a listed id that is not a lineage recipe (stale) refuses too. Returns the provenance record when the override
-    was used, else None. A canary ignores the override."""
+    On stable, an override (load_lineage_override) covers ONE release: a build of any other version refuses. It lets exactly the
+    recipes it lists through: an unlisted lineage recipe still refuses, and a listed id that is not a lineage recipe (stale)
+    refuses too. Returns the provenance record when the override was used, else None. A canary ignores the override."""
     if channel != "stable":
         return None
+    if override is not None and override["version"] != version:
+        raise BuildError("Refusing a stable build: the stable lineage override covers release " + str(override["version"])
+                         + " only, not " + str(version) + "; it never carries over to another release.")
     ids = lineage_recipe_ids(files.get(RECIPES_FILE))
     listed = set(override["recipeIds"]) if override is not None else set()
     unlisted = [i for i in ids if i not in listed]
@@ -238,8 +244,8 @@ def check_stable_recipe_lineage(files, channel, override=None):
                          + " that carry no previous-revision evidence; remove them from " + LINEAGE_OVERRIDE_FILE + ".")
     if not ids:
         return None
-    return {"file": LINEAGE_OVERRIDE_FILE, "sha256": override["sha256"], "recipeIds": ids, "reason": override["reason"],
-            "approvedAtUtc": override["approvedAtUtc"], "scope": override["scope"]}
+    return {"file": LINEAGE_OVERRIDE_FILE, "sha256": override["sha256"], "version": override["version"], "recipeIds": ids,
+            "reason": override["reason"], "approvedAtUtc": override["approvedAtUtc"], "scope": override["scope"]}
 
 
 def lineage_override_line(provenance):
@@ -261,7 +267,7 @@ def build(root, version, channel, min_agent_version, out_dir, built_at=None, rol
     files = collect(root)
     validate_release_policy(files.get(POLICY_FILE), version)
     override = load_lineage_override(root) if channel == "stable" else None
-    lineage_override = check_stable_recipe_lineage(files, channel, override)
+    lineage_override = check_stable_recipe_lineage(files, channel, override, version)
     entries = [{"path": p, "bytes": len(b), "sha256": sha256_hex(b)} for p, b in sorted(files.items())]
     version_doc = canonical_json({"version": version, "builtAtUtc": built_at, "channel": channel,
                                   "sourceManifestSha256": sha256_hex(manifest_bytes(entries))})
