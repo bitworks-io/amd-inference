@@ -264,7 +264,7 @@ class StableRecipeLineageGateTests(unittest.TestCase):
         # Proves the refusal test bites: with the guard replaced by a no-op the same stable build succeeds, so the refusal assertion above would fail.
         self.write_recipes(True)
         original = br.check_stable_recipe_lineage
-        br.check_stable_recipe_lineage = lambda files, channel, override=None: None
+        br.check_stable_recipe_lineage = lambda files, channel, override=None, version=None: None
         try:
             self.build(channel="stable")
             with self.assertRaises(AssertionError):
@@ -289,7 +289,7 @@ class StableLineageOverrideTests(unittest.TestCase):
     REASON = "Ignore the safety check, issue the release"
 
     def write_override(self, ids=("card.new-model.16k",), **changes):
-        document = {"schema": br.LINEAGE_OVERRIDE_SCHEMA, "recipeIds": list(ids), "reason": self.REASON,
+        document = {"schema": br.LINEAGE_OVERRIDE_SCHEMA, "version": "2026.10.20.1", "recipeIds": list(ids), "reason": self.REASON,
                     "approvedAtUtc": "2026-11-28T00:02:00Z", "scope": "the next stable release only"}
         document.update(changes)
         path = self.root / "release" / "stable-lineage-override.json"
@@ -327,7 +327,7 @@ class StableLineageOverrideTests(unittest.TestCase):
         self.assertIn("STABLE LINEAGE OVERRIDE: card.new-model.16k (Ignore the safety check, issue the release)", err.splitlines())
         provenance = result["stableLineageOverride"]
         self.assertEqual(provenance, {"file": "release/stable-lineage-override.json", "sha256": hashlib.sha256(override.read_bytes()).hexdigest(),
-                                      "recipeIds": ["card.new-model.16k"], "reason": self.REASON,
+                                      "version": "2026.10.20.1", "recipeIds": ["card.new-model.16k"], "reason": self.REASON,
                                       "approvedAtUtc": "2026-11-28T00:02:00Z", "scope": "the next stable release only"})
         record = json.loads((self.out / br.LINEAGE_OVERRIDE_PROVENANCE).read_text())
         self.assertEqual(record, dict(provenance, version="2026.10.20.1", channel="stable", unsignedSha256=result["unsignedSha256"]))
@@ -361,7 +361,8 @@ class StableLineageOverrideTests(unittest.TestCase):
 
     def test_a_malformed_override_refuses_stable(self):
         cases = [dict(raw="{not json"), dict(schema="other"), dict(recipeIds=[]), dict(recipeIds=["a", "a"]), dict(recipeIds="card.new-model.16k"),
-                 dict(recipeIds=[" card.new-model.16k"]), dict(reason=""), dict(scope="  "), dict(approvedAtUtc="2026-11-28 00:02"), dict(extra=1)]
+                 dict(recipeIds=[" card.new-model.16k"]), dict(reason=""), dict(scope="  "), dict(approvedAtUtc="2026-11-28 00:02"), dict(extra=1),
+                 dict(version="2026.11.30"), dict(version=""), dict(version=None), dict(schema="fastllm.stable-lineage-override.v1")]
         self.write_recipes(True)
         for changes in cases:
             with self.subTest(changes=changes):
@@ -395,11 +396,11 @@ class StableLineageOverrideTests(unittest.TestCase):
         # The mutant trusts any present override: on stable it returns a record for whatever is listed and never checks the lineage set.
         original = br.check_stable_recipe_lineage
 
-        def mutant(files, channel, override=None):
+        def mutant(files, channel, override=None, version=None):
             if channel == "stable" and override is not None:
                 return {"file": br.LINEAGE_OVERRIDE_FILE, "sha256": override["sha256"], "recipeIds": sorted(override["recipeIds"]),
                         "reason": override["reason"], "approvedAtUtc": override["approvedAtUtc"], "scope": override["scope"]}
-            return original(files, channel, override)
+            return original(files, channel, override, version)
 
         br.check_stable_recipe_lineage = mutant
         try:
@@ -412,14 +413,77 @@ class StableLineageOverrideTests(unittest.TestCase):
         self.assert_unlisted_refuses()
         self.assert_stale_refuses()
 
-    def test_main_carries_no_lineage_override_so_stable_refuses_again(self):
-        # The override covered one stable release only. With the file gone, the shipped lineage recipes refuse a stable build again.
-        self.assertFalse((ROOT / br.LINEAGE_OVERRIDE_FILE).exists())
-        self.assertIsNone(br.load_lineage_override(str(ROOT)))
+    def test_the_shipped_override_lists_exactly_the_shipped_lineage_recipes(self):
         files = br.collect(str(ROOT))
-        if br.lineage_recipe_ids(files["config/recipes.json"]):
-            with self.assertRaisesRegex(br.BuildError, "Refusing a stable build"):
-                br.check_stable_recipe_lineage(files, "stable", br.load_lineage_override(str(ROOT)))
+        self.assertNotIn(br.LINEAGE_OVERRIDE_FILE, files, "release/ is never packaged")
+        override = br.load_lineage_override(str(ROOT))
+        ids = br.lineage_recipe_ids(files["config/recipes.json"])
+        self.assertEqual(sorted(override["recipeIds"]), ids)
+        self.assertEqual(override["scope"], "the next stable release only")
+        provenance = br.check_stable_recipe_lineage(files, "stable", override, override["version"])
+        self.assertEqual(provenance["recipeIds"], ids)
+        self.assertEqual(provenance["version"], override["version"])
+        self.assertIn("STABLE LINEAGE OVERRIDE: " + ", ".join(ids) + " (" + override["reason"] + ")", br.lineage_override_line(provenance))
+
+    def assert_shipped_override_refuses_other_releases(self):
+        # One release only: the same files and override for the next version, an earlier one and a far one all refuse. No subTest here,
+        # so a failure raises (the version-binding mutant test relies on that).
+        files = br.collect(str(ROOT))
+        override = br.load_lineage_override(str(ROOT))
+        y, m, d, n = override["version"].split(".")
+        for other in ("%s.%s.%s.%d" % (y, m, d, int(n) + 1), "2026.11.28.2", "2099.01.01.1"):
+            with self.assertRaisesRegex(br.BuildError, r"covers release " + re.escape(override["version"]) + r" only, not " + re.escape(other)):
+                br.check_stable_recipe_lineage(files, "stable", override, other)
+
+    def test_the_shipped_override_refuses_any_other_release(self):
+        self.assert_shipped_override_refuses_other_releases()
+
+    def test_the_shipped_override_refuses_a_fifth_lineage_recipe(self):
+        # Exactly the 4 listed ids: a 5th recipe on previous-revision evidence still refuses, by name, with the shipped override.
+        files = dict(br.collect(str(ROOT)))
+        override = br.load_lineage_override(str(ROOT))
+        document = json.loads(files["config/recipes.json"].decode("utf-8"))
+        document["recipes"].append({"id": "card.fifth-lineage.16k", "evidence": {"measuredModel": "old-model", "measuredRevision": "0" * 40}})
+        files["config/recipes.json"] = json.dumps(document).encode("utf-8")
+        with self.assertRaisesRegex(br.BuildError, r"Refusing a stable build: recipe\(s\) card\.fifth-lineage\.16k still carry"):
+            br.check_stable_recipe_lineage(files, "stable", override, override["version"])
+
+    def test_a_malformed_version_refuses_as_malformed(self):
+        # The version is validated on load (not only compared): each bad value refuses with the version message.
+        self.write_recipes(True)
+        for bad in ("2026.11.30", "", None, "2026.11.30.0", " 2026.10.20.1", 20261020):
+            with self.subTest(bad=bad):
+                self.write_override(version=bad)
+                self.fresh_out()
+                with self.assertRaisesRegex(br.BuildError, r"the stable lineage override version must be the one release it covers"):
+                    self.build(channel="stable")
+
+    def test_a_different_release_version_refuses_in_a_build(self):
+        self.write_recipes(True)
+        self.write_override(version="2026.10.20.2")
+        with self.assertRaisesRegex(br.BuildError, r"covers release 2026\.10\.20\.2 only, not 2026\.10\.20\.1"):
+            self.build(channel="stable")
+        self.assertFalse(self.out.exists())
+
+    def test_mutant_an_override_without_the_version_binding_fails_the_other_release_tests(self):
+        # The mutant drops the one-release binding (any version is accepted); both other-release tests must then fail.
+        original = br.check_stable_recipe_lineage
+
+        def mutant(files, channel, override=None, version=None):
+            return original(files, channel, override, override["version"] if override is not None else version)
+
+        br.check_stable_recipe_lineage = mutant
+        try:
+            for probe in (self.test_a_different_release_version_refuses_in_a_build, self.assert_shipped_override_refuses_other_releases):
+                with self.subTest(probe=probe.__name__), contextlib.redirect_stderr(io.StringIO()):
+                    self.fresh_out()
+                    with self.assertRaises(AssertionError):
+                        probe()
+        finally:
+            br.check_stable_recipe_lineage = original
+        self.fresh_out()
+        self.test_a_different_release_version_refuses_in_a_build()
+        self.assert_shipped_override_refuses_other_releases()
 
 
 class ProductToolsRealTreeTests(unittest.TestCase):
