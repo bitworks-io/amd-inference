@@ -700,7 +700,7 @@ function SetUiClipboardPayload($Payload) {
 function NewUiApiKey($Owner) {
     $store=GetUiApiKeyStore
     $question=Get-FastLlmUiNewKeyConfirmText -HasReadableKey ([bool]($store -and $store.available))
-    if((ShowUiMessageBox $Owner $question 'Create a new key' 'YesNo' 'Question') -ne [Windows.Forms.DialogResult]::Yes){return $false}
+    if((ShowUiMessageBox $Owner $question 'Create a new key' 'YesNo' 'Question' 'Button2') -ne [Windows.Forms.DialogResult]::Yes){return $false}
     $change=Invoke-FastLlmApiKeySetting -InstallRoot $script:installPath -Action rotate
     $script:apiKeyStore=$null
     $null=ShowUiMessageBox $Owner ((@($change.lines) -join [Environment]::NewLine).Replace('Show it with: fast-llm.ps1 settings -ApiKey show','Show or copy it in Connect an app.')) 'Create a new key' 'OK' 'Information'
@@ -1293,7 +1293,7 @@ $form.Add_FormClosing({param($sender,$event)
         return
     }
     if($script:child){
-        if((ShowUiMessageBox $form 'Closing stops this window''s active download or inference process. Continue?' 'Close FastLLM' 'YesNo' 'Question') -ne 'Yes'){
+        if((ShowUiMessageBox $form 'Closing stops this window''s active download or inference process. Continue?' 'Close FastLLM' 'YesNo' 'Question' 'Button2') -ne 'Yes'){
             $event.Cancel=$true;SetTrayMenuAvailable $true;return
         }
         $script:child.Dispose();$script:child=$null

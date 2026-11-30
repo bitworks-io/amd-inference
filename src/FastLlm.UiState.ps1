@@ -453,7 +453,7 @@ function Get-FastLlmUiSettingsExitDecision {
 # The Enter, Escape and close-box answers of a message box, as a pure function of its button set and default button (what Windows does for a MessageBox).
 # DefaultButton is MessageBox's own default, Button1, for a call site that passes none. An id is OK, Cancel, Yes or No; '' means "nothing happens".
 # OK: Enter, Escape and the close box answer OK. OKCancel: Enter answers the default button, Escape and the close box answer Cancel.
-# YesNo: Enter answers the default button; Escape does nothing and the close box is disabled (closeEnabled is false, close is '').
+# YesNo: Enter answers the default button; Escape answers No (the non-destructive answer of every Yes/No box); the close box is still disabled (closeEnabled is false, close is '').
 function Get-FastLlmUiDialogKeyPlan {
     param(
         [Parameter(Mandatory=$true)][ValidateSet('OK','OKCancel','YesNo')][string]$Buttons,
@@ -468,7 +468,7 @@ function Get-FastLlmUiDialogKeyPlan {
         }
         default {
             $enter='Yes'; if($second){$enter='No'}
-            return @{ order=[string[]]@('Yes','No'); enter=$enter; escape=''; close=''; closeEnabled=$false }
+            return @{ order=[string[]]@('Yes','No'); enter=$enter; escape='No'; close=''; closeEnabled=$false }
         }
     }
 }

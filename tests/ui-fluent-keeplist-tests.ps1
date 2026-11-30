@@ -189,7 +189,7 @@ $keepSha=@(
     '1ff0244b19aebb272a54c2888fcaebf3d78ce68c2453ea779484317eabd130bb' # L976 function GetUiApiKeyStore
     '8c204eb15bb0ba8038fa61742d91ed032fcef1b9cc61431e6c19a04996c2436e' # L985 function ReadUiApiKey
     '4f141714aa313e3e4749f7b1aded7963b91327a16e4068342b54489a8525bf43' # L989 function SetUiClipboardPayload
-    'e5ed887e0ae3a6e23bb89ae422b5a323b6a6341fc06f8110239ef4ace8fdb6d5' # L993 function NewUiApiKey
+    '84dba9184137a6d3286fd178cd187534d1ce12c76cb1ffada7e03d2c76268a19' # L993 function NewUiApiKey
     'b7f8ac5d66641934f93d9beb47198215c813cb04625e908858d7e611072fb0be' # L1003 function ShowUiApiKeyFailure
     '05d22cae49acdcf892042b93f0cea120fe839982f405c474ca10a236d5e9ca41' # L1146 function StartUiBackground
     'e2cd598770bc8be6d3686d752b08fcc9a74997fa5ce320000d6a4dda1d41318e' # L1180 function AttachUiBackground
@@ -234,7 +234,7 @@ $keepSha=@(
     '9a8c4e4a03c90d11ed2cbc08781067622679f6f673966177dfaf3ea73d11aac2' # L2064 RefreshUiSwitchState
     'e96b9aa6636ddaf4add48e9febab7b3448c9a4f6aee4e5a23f93f99ecdde19a9' # L2066 try{$signInAttention=Get-FastLlmSignInAttentionText -Install
     '87aa1d792165fb79bae1eea5471ed65239ab50a4d92a841d032e6d689285a40c' # L2067 StartUiBackgroundPoll
-    'd7667c9fea170ba0c3a31df387fcc625a5c0f75f5b7cda7cc7c5f93f5c70a8d6' # L2068 $form.Add_FormClosing({param($sender,$event)
+    '5e2f290dca84fddc7bc9e7be3186647d415a3d6cafc0d5b98dbf93c14b321e3c' # L2068 $form.Add_FormClosing({param($sender,$event)
     '7aeff895a27e8731d34fdac2f78d3fb25e1709624b3473742b16d0213826e3a8' # L2099 $timer.Start()
     '7da17886fa03e1fc76c4d698443b24cede38cdf1d6b7a52d3e26b02699fda36c' # L2108 { if($labAppLifetime){$labAppLifetime.Dispose()} }
 )

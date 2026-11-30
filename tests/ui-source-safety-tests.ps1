@@ -487,7 +487,7 @@ $adminText=Get-AdminRefusalText $windowParsed.ast
 $closeText=Get-CloseGuardsText $windowParsed.ast
 # PR 4a routes the handler's one confirmation through the ShowUiMessageBox view function (a named pair in the members suite, 'box close'). The guards
 # are judged as text from before that seam: the pair is undone first, so the hash below is still today's, and any other edit still moves it.
-$closeSeamCur="if((ShowUiMessageBox `$form 'Closing stops this window''s active download or inference process. Continue?' 'Close FastLLM' 'YesNo' 'Question') -ne 'Yes'){"
+$closeSeamCur="if((ShowUiMessageBox `$form 'Closing stops this window''s active download or inference process. Continue?' 'Close FastLLM' 'YesNo' 'Question' 'Button2') -ne 'Yes'){"
 $closeSeamOrig="if([Windows.Forms.MessageBox]::Show(`$form,'Closing stops this window''s active download or inference process. Continue?','Close FastLLM','YesNo','Question') -ne 'Yes'){"
 if($null -ne $closeText){
     Check (([regex]::Matches($closeText,[regex]::Escape($closeSeamCur))).Count -eq 1) 'the close handler holds the PR 4a confirmation seam exactly once'

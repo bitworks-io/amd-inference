@@ -31,7 +31,7 @@ function Get-PagesBoxTable {
         @{ Id = 'experimental';   Site = '|$experimentalBox.Add_CheckedChanged';        Caption = 'Experimental community components';  Buttons = 'YesNo';     Icon = 'Warning';     Default = 'Button2' },
         @{ Id = 'license-setting'; Site = 'ShowLicenseSettingConfirm|$link.Add_LinkClicked'; Caption = 'Open license page';            Buttons = 'OK';       Icon = 'Warning';     Default = 'Button1'
            Link = $true; FluentFn = 'Show-FastLlmUiFluentLicenseSettingConfirm'; ErrorKey = 'LicenseLinkError'; ErrorText = 'Unable to open the license page. Check your default browser. Nothing was changed.' },
-        @{ Id = 'newkey-ask';     Site = 'NewUiApiKey|';                                Caption = 'Create a new key';                    Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button1'; D2 = $true },
+        @{ Id = 'newkey-ask';     Site = 'NewUiApiKey|';                                Caption = 'Create a new key';                    Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' },
         @{ Id = 'newkey-done';    Site = 'NewUiApiKey|';                                Caption = 'Create a new key';                    Buttons = 'OK';       Icon = 'Information'; Default = 'Button1' },
         @{ Id = 'remove-component'; Site = 'RemoveComponentFromWindow|';                Caption = 'Remove component';                    Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' },
         @{ Id = 'remove-model';   Site = 'RemoveModelFromWindow|';                      Caption = 'Remove model';                        Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' },
@@ -42,12 +42,12 @@ function Get-PagesBoxTable {
            Link = $true; FluentFn = 'Show-FastLlmUiFluentComponentConsent'; ErrorKey = 'ComponentLinkError'; ErrorText = 'Unable to open the license page. Check your default browser. Nothing was downloaded.' },
         @{ Id = 'update';         Site = 'InvokeUiUpdate|';                             Caption = 'Update FastLLM';                      Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' },
         @{ Id = 'reinstall';      Site = 'InvokeUiReinstall|';                          Caption = 'Reinstall previous version';          Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' },
-        @{ Id = 'close';          Site = '|$form.Add_FormClosing';                      Caption = 'Close FastLLM';                       Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button1'; D2 = $true }
+        @{ Id = 'close';          Site = '|$form.Add_FormClosing';                      Caption = 'Close FastLLM';                       Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' }
     )
 }
 
-# What Enter, Escape and the close box do for a box kind and default (the plan's box key table, copied by hand). Escape '' means the box stays open; XEnabled false means
-# the close box is refused. Focus is the id of the button that holds the first focus (the Enter target).
+# What Enter, Escape and the close box do for a box kind and default (the plan's box key table, copied by hand). Escape '' means the box stays open (no box kind has that now:
+# a YesNo box answers No on Escape); XEnabled false means the close box is refused. Focus is the id of the button that holds the first focus (the Enter target).
 function Get-PagesBoxExpect([string]$Buttons, [string]$Default) {
     if ($Buttons -ceq 'OK') { return @{ Enter = 'OK'; Escape = 'OK'; XEnabled = $true; X = 'OK'; Focus = 'OK' } }
     if ($Buttons -ceq 'OKCancel') {
@@ -55,7 +55,7 @@ function Get-PagesBoxExpect([string]$Buttons, [string]$Default) {
         return @{ Enter = $enter; Escape = 'Cancel'; XEnabled = $true; X = 'Cancel'; Focus = $enter }
     }
     $yn = 'Yes'; if ($Default -ceq 'Button2') { $yn = 'No' }
-    return @{ Enter = $yn; Escape = ''; XEnabled = $false; X = ''; Focus = $yn }
+    return @{ Enter = $yn; Escape = 'No'; XEnabled = $false; X = ''; Focus = $yn }
 }
 
 # Every classic ShowUiMessageBox call of a file: the site, the caption, the buttons, the icon and the default button, as the call writes them.
@@ -198,12 +198,17 @@ function Invoke-PagesBoxTablePins([string]$UiPath) {
             Check-BoxPin $ok "P41 pin: row $($row.Id) the key plan gives the table's Enter, Escape and close box" "plan enter='$($plan['enter'])' escape='$($plan['escape'])' close='$($plan['close'])' closeEnabled=$($plan['closeEnabled']) / table enter='$($exp.Enter)' escape='$($exp.Escape)' close='$($exp.X)' closeEnabled=$($exp.XEnabled)"
         }
     }
-    # D2 parity (the lead's ruling): Enter answers Yes for Create a new key and Close FastLLM until the wording PR changes it in both windows
-    foreach ($id in 'newkey-ask', 'close') {
-        $row = @($table | Where-Object { $_.Id -ceq $id })[0]
+    # No is the default and the Escape answer of every Yes/No box (the owner's ruling; D2 parity, which kept Yes for Create a new key and Close FastLLM, is retired)
+    foreach ($row in @($table | Where-Object { $_.Buttons -ceq 'YesNo' })) {
         $exp = Get-PagesBoxExpect $row.Buttons $row.Default
-        Check-BoxPin ([string]$exp.Enter -ceq 'Yes' -and [string]$row.Default -ceq 'Button1') "P41 pin: D2 parity, Enter is Yes for $id (the classic call has no default argument)" "enter='$($exp.Enter)' default=$($row.Default)"
+        Check-BoxPin ([string]$exp.Enter -ceq 'No' -and [string]$exp.Escape -ceq 'No' -and [string]$row.Default -ceq 'Button2') "P41 pin: Enter and Escape answer No for the Yes/No box $($row.Id) (its classic call passes Button2)" "enter='$($exp.Enter)' escape='$($exp.Escape)' default=$($row.Default)"
     }
+    $ynRows = @($table | Where-Object { $_.Buttons -ceq 'YesNo' })
+    Check-BoxPin ($ynRows.Count -eq 8) 'P41 pin: the table holds all eight Yes/No boxes' "rows=$($ynRows.Count)"
+    # mutation: the table's hand copy of the two changed rows with the old Button1 default is flagged by the same check
+    $oldRow = @{ Id = 'close'; Buttons = 'YesNo'; Default = 'Button1' }
+    $oldExp = Get-PagesBoxExpect $oldRow.Buttons $oldRow.Default
+    Check-BoxPin (-not ([string]$oldExp.Enter -ceq 'No' -and [string]$oldExp.Escape -ceq 'No' -and [string]$oldRow.Default -ceq 'Button2')) 'P41 mutation check: a Yes/No row with the old Button1 default is flagged' ''
     # the two forms' key targets, from the fluent dialog file: side result Enter and Escape are Close; driver guidance has no Enter target and Escape is Close
     $dlgPath = Join-Path $root 'src/FastLlm.UiFluentDialogs.ps1'
     $dlgAst = [System.Management.Automation.Language.Parser]::ParseFile($dlgPath, [ref]$null, [ref]$null)
