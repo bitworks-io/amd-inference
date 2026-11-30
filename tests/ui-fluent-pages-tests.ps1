@@ -4157,6 +4157,7 @@ function Invoke-P38-SettingsAdditions {
     $why = $els.SettingsContextProfileWhy
     Check (-not [bool]$els.SettingsContextProfileBox.Items[1].IsEnabled -and [bool]$els.SettingsContextProfileBox.Items[0].IsEnabled -and [int]$els.SettingsContextProfileBox.SelectedIndex -eq 0 -and $why.Visibility -eq $shown -and $why.IsVisible -and [string]$why.Text -ceq [string]$s.LongNotMeasured) 'P38 Long not measured and saved Default: the Long item is disabled, Default is selected and the reason line shows the LongNotMeasured text' "long=$($els.SettingsContextProfileBox.Items[1].IsEnabled) default=$($els.SettingsContextProfileBox.Items[0].IsEnabled) selected=$($els.SettingsContextProfileBox.SelectedIndex) why=$($why.Visibility) text='$($why.Text)'"
     Check ([System.Windows.Automation.AutomationProperties]::GetLiveSetting($why) -eq [System.Windows.Automation.AutomationLiveSetting]::Polite -and [string][System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsContextProfileBox) -ceq [string]$s.LongNotMeasured -and [string]$els.SettingsContextProfileHelp.Text -ceq [string]$s.ContextProfileHelp) 'P38 the reason is a polite live region and the help text of the box; the ordinary help line stays' "live=$([System.Windows.Automation.AutomationProperties]::GetLiveSetting($why)) help='$([System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsContextProfileBox))'"
+    Check ($els.SettingsRequestsWhy.Visibility -eq $hidden -and [string]$els.SettingsRequestsWhy.Text -ceq '' -and [string][System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsRequestsBox) -ceq '') 'P38 with only Long not measured the Requests at once line is collapsed and empty (its box has no help text)' "reqWhy=$($els.SettingsRequestsWhy.Visibility) text='$($els.SettingsRequestsWhy.Text)'"
     $null = Open-SettingsPage @{ longAt = @(2); contextProfile = 'long' }
     $st = Get-SettingsState
     Check ([bool]$els.SettingsContextProfileBox.Items[1].IsEnabled -and [int]$els.SettingsContextProfileBox.SelectedIndex -eq 1 -and $els.SettingsContextProfileWhy.Visibility -eq $hidden -and [string]$st['Held'].contextProfile -ceq 'long' -and -not [bool]$st['Dirty']) 'P38 Long not measured but already saved: the Long item is enabled and selected, no reason line, and the page is clean' "long=$($els.SettingsContextProfileBox.Items[1].IsEnabled) selected=$($els.SettingsContextProfileBox.SelectedIndex) why=$($els.SettingsContextProfileWhy.Visibility) held=$($st['Held'].contextProfile)"
@@ -4360,8 +4361,9 @@ function Invoke-P38-SettingsAdditions {
     # that is not measured for the held profile (no write, edits kept, focus on the requests box); the probe is asked again when the profile changes.
     $null = Open-SettingsPage @{ longMeasured = $true; twoMeasured = $false; contextProfile = 'default'; slots = 1 }
     $st = Get-SettingsState
-    Check ((-not [bool]$two.Items[1].IsEnabled) -and [bool]$two.Items[0].IsEnabled -and $els.SettingsContextProfileWhy.Visibility -eq $shown -and [string]$els.SettingsContextProfileWhy.Text -ceq [string]$s.LongNotMeasured -and [bool]$els.SettingsContextProfileBox.Items[1].IsEnabled -and (@($script:setProbeAsked) -contains 'default:2')) 'P38 J1 2 not measured for Default: the 2 item is disabled with the LongNotMeasured reason, Long (measured) stays enabled, and the probe was asked for default at 2' "two=$($two.Items[1].IsEnabled) why=$($els.SettingsContextProfileWhy.Visibility) asked=$(@($script:setProbeAsked) -join ',')"
+    Check ((-not [bool]$two.Items[1].IsEnabled) -and [bool]$two.Items[0].IsEnabled -and $els.SettingsRequestsWhy.Visibility -eq $shown -and $els.SettingsRequestsWhy.IsVisible -and [string]$els.SettingsRequestsWhy.Text -ceq [string]$s.LongNotMeasured -and [bool]$els.SettingsContextProfileBox.Items[1].IsEnabled -and (@($script:setProbeAsked) -contains 'default:2')) 'P38 J1 2 not measured for Default: the 2 item is disabled with the LongNotMeasured reason under the Requests row, Long (measured) stays enabled, and the probe was asked for default at 2' "two=$($two.Items[1].IsEnabled) why=$($els.SettingsRequestsWhy.Visibility) asked=$(@($script:setProbeAsked) -join ',')"
     Check ([string][System.Windows.Automation.AutomationProperties]::GetHelpText($two) -ceq [string]$s.LongNotMeasured) 'P38 J1 the requests box reads the reason as its help text' "help=$([System.Windows.Automation.AutomationProperties]::GetHelpText($two))"
+    Check ($els.SettingsContextProfileWhy.Visibility -eq $hidden -and [string]$els.SettingsContextProfileWhy.Text -ceq '' -and [string][System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsContextProfileBox) -ceq '' -and [System.Windows.Automation.AutomationProperties]::GetLiveSetting($els.SettingsRequestsWhy) -eq [System.Windows.Automation.AutomationLiveSetting]::Polite) 'P38 J1 with only 2 not measured the Context profile line is collapsed and empty (its box has no help text), and the Requests reason is a polite live region' "ctxWhy=$($els.SettingsContextProfileWhy.Visibility) text='$($els.SettingsContextProfileWhy.Text)'"
     $two.SelectedIndex = 1
     Invoke-Pump 50
     Check ([int]$st['Held'].slots -eq 2 -and [bool]$st['Dirty']) 'P38 J1 a held 2 (set past the disabled item) makes the page dirty' "held=$($st['Held'].slots) dirty=$($st['Dirty'])"
@@ -4420,6 +4422,7 @@ function Invoke-P38-SettingsAdditions {
     $st = Get-SettingsState
     $why = $els.SettingsContextProfileWhy
     Check ((-not [bool]$els.SettingsContextProfileBox.Items[1].IsEnabled) -and (-not [bool]$two.Items[1].IsEnabled) -and $why.Visibility -eq $shown -and [string]$why.Text -ceq [string]$s.NeedsCatalogContext) 'P38 K1 Context 4096 (and not measured): Long and 2 are disabled and the reason line says NeedsCatalogContext, not LongNotMeasured' "long=$($els.SettingsContextProfileBox.Items[1].IsEnabled) two=$($two.Items[1].IsEnabled) text='$($why.Text)'"
+    Check ($els.SettingsRequestsWhy.Visibility -eq $shown -and $els.SettingsRequestsWhy.IsVisible -and [string]$els.SettingsRequestsWhy.Text -ceq [string]$s.NeedsCatalogContext -and [string][System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsRequestsBox) -ceq [string]$s.NeedsCatalogContext -and [string][System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsContextProfileBox) -ceq [string]$s.NeedsCatalogContext) 'P38 K1 Context 4096: BOTH reason lines (Context profile and Requests at once) show NeedsCatalogContext, each box has it as its help text' "reqWhy=$($els.SettingsRequestsWhy.Visibility) text='$($els.SettingsRequestsWhy.Text)'"
     $null = Open-SettingsPage @{ context = 4096; longMeasured = $true; twoMeasured = $true; contextProfile = 'default'; slots = 1 }
     $st = Get-SettingsState
     Check ((-not [bool]$els.SettingsContextProfileBox.Items[1].IsEnabled) -and (-not [bool]$two.Items[1].IsEnabled) -and [string]$why.Text -ceq [string]$s.NeedsCatalogContext) 'P38 K1 Context 4096 with both measured: still disabled for the context' "long=$($els.SettingsContextProfileBox.Items[1].IsEnabled) two=$($two.Items[1].IsEnabled)"
@@ -4454,14 +4457,16 @@ function Invoke-P38-SettingsAdditions {
     # embeddings port box's help text while it shows.
     $null = Open-SettingsPage @{ embAvail = $true; longMeasured = $true; twoMeasured = $false; contextProfile = 'default'; slots = 1 }
     $st = Get-SettingsState
-    $whyLive = $els.SettingsContextProfileWhy
+    $whyLive = $els.SettingsRequestsWhy
+    $ctxLive = $els.SettingsContextProfileWhy
+    $ctxBase = Get-LiveCount $ctxLive
     $base = Get-LiveCount $whyLive
-    Check ([string]$whyLive.Text -ceq [string]$s.LongNotMeasured -and $base -ge 1) 'P38 L1 opening with 2 unmeasured announced the reason line' "count=$base text='$($whyLive.Text)'"
+    Check ([string]$whyLive.Text -ceq [string]$s.LongNotMeasured -and $base -ge 1 -and (Get-LiveCount $ctxLive) -eq $ctxBase) 'P38 L1 opening with only 2 unmeasured announced the Requests reason line (and not the Context profile line)' "count=$base ctxCount=$(Get-LiveCount $ctxLive) text='$($whyLive.Text)'"
     $els.SettingsThinkingBox.SelectedIndex = 1
     Invoke-Pump 30
     $els.SettingsIdleBox.SelectedIndex = 1
     Invoke-Pump 30
-    Check ((Get-LiveCount $whyLive) -eq $base) 'P38 L1 unrelated edits re-run the view but do not announce the unchanged reason again' "count=$(Get-LiveCount $whyLive) base=$base"
+    Check ((Get-LiveCount $whyLive) -eq $base -and (Get-LiveCount $ctxLive) -eq $ctxBase) 'P38 L1 unrelated edits re-run the view but do not announce the unchanged reason again' "count=$(Get-LiveCount $whyLive) base=$base"
     $els.SettingsContextProfileBox.SelectedIndex = 1
     Invoke-Pump 50
     $els.SettingsContextProfileBox.SelectedIndex = 0
@@ -4472,7 +4477,7 @@ function Invoke-P38-SettingsAdditions {
     $countCtx = Get-LiveCount $whyLive
     $els.SettingsThinkingBox.SelectedIndex = 1
     Invoke-Pump 30
-    Check ([string]$whyLive.Text -ceq [string]$s.NeedsCatalogContext -and (Get-LiveCount $whyLive) -eq $countCtx) 'P38 L1 the context reason shows and is not announced again by an unrelated edit' "count=$(Get-LiveCount $whyLive) was=$countCtx"
+    Check ([string]$whyLive.Text -ceq [string]$s.NeedsCatalogContext -and [string]$ctxLive.Text -ceq [string]$s.NeedsCatalogContext -and (Get-LiveCount $whyLive) -eq $countCtx) 'P38 L1 the context reason shows and is not announced again by an unrelated edit' "count=$(Get-LiveCount $whyLive) was=$countCtx"
     $null = Open-SettingsPage @{ embAvail = $true; longMeasured = $true; twoMeasured = $true; contextProfile = 'default'; slots = 1 }
     $st = Get-SettingsState
     $same = $els.SettingsEmbeddingPortSame

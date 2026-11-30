@@ -4017,7 +4017,7 @@ function Get-SaLongGuardFindings([string]$Text){
     }finally{ if($hadState){$script:FastLlmUiFluent=$prevState}else{Remove-Variable -Name FastLlmUiFluent -Scope Script -ErrorAction SilentlyContinue} }
     # The reason line shows from the same helper, with the one existing string.
     $v=Get-SaFn $Text 'Set-FastLlmUiFluentSettingsAdditionsView'
-    if($null -eq $v -or $v.Body.Extent.Text.IndexOf("if ((Test-FastLlmUiFluentSettingsLongUnmeasuredHeld) -or (Test-FastLlmUiFluentSettingsTwoUnmeasuredHeld)) { `$why = [string] `$s.LongNotMeasured }",[StringComparison]::Ordinal) -lt 0){[void]$f.Add('the reason line does not show LongNotMeasured for the held unmeasured pair')}
+    if($null -eq $v -or $v.Body.Extent.Text.IndexOf("if (Test-FastLlmUiFluentSettingsLongUnmeasuredHeld) { `$why = [string] `$s.LongNotMeasured }",[StringComparison]::Ordinal) -lt 0){[void]$f.Add('the Context profile reason line does not show LongNotMeasured for the held unmeasured Long')}
     $ed=Get-SaFn $Text 'Invoke-FastLlmUiFluentSettingsEdit'
     if($null -eq $ed -or @(Get-SaCalls $ed 'Set-FastLlmUiFluentSettingsAdditionsView').Count -ne 1){[void]$f.Add('an edit does not refresh the additions view (the reason line follows the held profile)')}
     return ,$f.ToArray()
@@ -4035,7 +4035,7 @@ Test-SaPlant 'the Long guard pin flags the saved-pair exception ignored' $settin
 Test-SaPlant 'the Long guard pin flags the saved-pair exception on the profile alone' $settingsText.Replace(" -and [int] `$st['Saved'].slots -eq [int] `$held.slots) { return `$false }",") { return `$false }") $settingsText ${function:Get-SaLongGuardFindings}
 Test-SaPlant 'the Long guard pin flags the measured answer ignored' $settingsText.Replace("    if ([bool] `$st['LongMeasured']) { return `$false }`n",'') $settingsText ${function:Get-SaLongGuardFindings}
 Test-SaPlant 'the Long guard pin flags the guard firing on the default profile too' $settingsText.Replace("    if ([string] `$held.contextProfile -cne 'long') { return `$false }`n",'') $settingsText ${function:Get-SaLongGuardFindings}
-Test-SaPlant 'the Long guard pin flags the reason line not shown' $settingsText.Replace("    if ((Test-FastLlmUiFluentSettingsLongUnmeasuredHeld) -or (Test-FastLlmUiFluentSettingsTwoUnmeasuredHeld)) { `$why = [string] `$s.LongNotMeasured }`n",'') $settingsText ${function:Get-SaLongGuardFindings}
+Test-SaPlant 'the Long guard pin flags the reason line not shown' $settingsText.Replace("    if (Test-FastLlmUiFluentSettingsLongUnmeasuredHeld) { `$why = [string] `$s.LongNotMeasured }`n",'') $settingsText ${function:Get-SaLongGuardFindings}
 
 # ---- (b3) "2 requests at once" held where the held profile has no measured row at 2 (and 2 is not the saved value), and a held change into Long or 2 while the
 # Models page's Context is above 0: each shows the reason and refuses Save before the try, writes nothing and focuses its box ----
@@ -4155,25 +4155,29 @@ function Get-SaLiveFindings([string]$Text){
     $p=Get-SaFn $Text 'Update-FastLlmUiFluentSettingsEmbeddingPortView'
     if($null -eq $v -or $null -eq $p){[void]$f.Add('the additions view or the port row view is not defined once');return ,$f.ToArray()}
     $vs=@(Get-SaCalls $v 'Send-FastLlmUiFluentLiveRegion'); $ps=@(Get-SaCalls $p 'Send-FastLlmUiFluentLiveRegion')
-    if($vs.Count -ne 1 -or [string](Get-SaCommandParams $vs[0])['Element'] -cne "`$e['SettingsContextProfileWhy']"){[void]$f.Add('the reason line change is not announced once from the additions view (Send-FastLlmUiFluentLiveRegion on SettingsContextProfileWhy)')}
+    $vsCtx=@($vs | Where-Object { [string](Get-SaCommandParams $_)['Element'] -ceq "`$e['SettingsContextProfileWhy']" }); $vsReq=@($vs | Where-Object { [string](Get-SaCommandParams $_)['Element'] -ceq "`$e['SettingsRequestsWhy']" })
+    if($vs.Count -ne 2 -or $vsCtx.Count -ne 1){[void]$f.Add('the Context profile reason line change is not announced once from the additions view (Send-FastLlmUiFluentLiveRegion on SettingsContextProfileWhy)')}
+    if($vs.Count -ne 2 -or $vsReq.Count -ne 1){[void]$f.Add('the Requests at once reason line change is not announced once from the additions view (Send-FastLlmUiFluentLiveRegion on SettingsRequestsWhy)')}
     if($ps.Count -ne 1 -or [string](Get-SaCommandParams $ps[0])['Element'] -cne '$line'){[void]$f.Add('the same-port line change is not announced once from the port row view (Send-FastLlmUiFluentLiveRegion on the line)')}
     # Each send sits under a test of the text against the last announced text, which it stores first; so a view run with the same text announces nothing.
-    foreach($pair in @(@($vs,'WhyText','$why',$v),@($ps,'SameText','$sameText',$p))){
+    foreach($pair in @(@($vsCtx,'WhyText','$why',$v),@($vsReq,'RequestsWhyText','$twoWhy',$v),@($ps,'SameText','$sameText',$p))){
         if($pair[0].Count -ne 1){continue}
         $q=$pair[0][0].Parent; $outer=$null; $inner=$null
         while($null -ne $q -and $q -isnot [System.Management.Automation.Language.FunctionDefinitionAst]){ if($q -is [System.Management.Automation.Language.IfStatementAst]){ if($null -eq $inner){$inner=$q}else{$outer=$q;break} }; $q=$q.Parent }
         $want="[string] `$st['$($pair[1])'] -cne $($pair[2])"
-        if($pair[1] -ceq 'WhyText'){$want="-not [bool] `$st['Settling'] -and "+$want}
+        if($pair[1] -ceq 'WhyText' -or $pair[1] -ceq 'RequestsWhyText'){$want="-not [bool] `$st['Settling'] -and "+$want}
         if($pair[1] -ceq 'SameText'){$want="[string] `$f['Settings']['SameText'] -cne $($pair[2])"}
         if($null -eq $outer -or $outer.Clauses[0].Item1.Extent.Text -cne $want){[void]$f.Add("the announcement of $($pair[1]) is not under '$want' (once per change, not on every view run)")}
         elseif($outer.Clauses[0].Item2.Extent.Text.IndexOf("['$($pair[1])'] = $($pair[2])",[StringComparison]::Ordinal) -lt 0){[void]$f.Add("the last announced text ($($pair[1])) is not stored before the announcement")}
     }
     $en=Get-SaFn $Text 'Enter-FastLlmUiFluentSettings'
-    if($null -eq $en -or $en.Body.Extent.Text.IndexOf("`$enterState['Settling'] = `$true",[StringComparison]::Ordinal) -lt 0 -or $en.Body.Extent.Text.IndexOf("finally { `$enterState['Settling'] = `$false }",[StringComparison]::Ordinal) -lt 0 -or $en.Body.Extent.Text.IndexOf("`$enterState['WhyText'] = ''",[StringComparison]::Ordinal) -lt 0 -or $en.Body.Extent.Text.IndexOf("`$enterState['SameText'] = ''",[StringComparison]::Ordinal) -lt 0){[void]$f.Add('Enter does not reset the last announced texts and settle the first fill (so a visit announces what it shows once, from the real probe answers)')}
+    if($null -eq $en -or $en.Body.Extent.Text.IndexOf("`$enterState['Settling'] = `$true",[StringComparison]::Ordinal) -lt 0 -or $en.Body.Extent.Text.IndexOf("finally { `$enterState['Settling'] = `$false }",[StringComparison]::Ordinal) -lt 0 -or $en.Body.Extent.Text.IndexOf("`$enterState['WhyText'] = ''",[StringComparison]::Ordinal) -lt 0 -or $en.Body.Extent.Text.IndexOf("`$enterState['RequestsWhyText'] = ''",[StringComparison]::Ordinal) -lt 0 -or $en.Body.Extent.Text.IndexOf("`$enterState['SameText'] = ''",[StringComparison]::Ordinal) -lt 0){[void]$f.Add('Enter does not reset the last announced texts and settle the first fill (so a visit announces what it shows once, from the real probe answers)')}
     $ph=@($p.FindAll({param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -cmatch 'SetHelpText\(\$e\[''SettingsEmbeddingPortBox''\], \$sameText\)'},$true))
     if($ph.Count -ne 1){[void]$f.Add('the embeddings port box does not get the same-port message as its help text (set to the message while showing, cleared otherwise)')}
-    $vh=@($v.FindAll({param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -cmatch 'SetHelpText\(\$e\[''SettingsRequestsBox''\], \$why\)'},$true))
-    if($vh.Count -ne 1){[void]$f.Add('the requests box does not get the reason line as its help text')}
+    $vh=@($v.FindAll({param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -cmatch 'SetHelpText\(\$e\[''SettingsRequestsBox''\], \$twoWhy\)'},$true))
+    if($vh.Count -ne 1){[void]$f.Add('the requests box does not get its own reason line (the Requests at once reason) as its help text')}
+    $vc=@($v.FindAll({param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -cmatch 'SetHelpText\(\$e\[''SettingsContextProfileBox''\], \$why\)'},$true))
+    if($vc.Count -ne 1){[void]$f.Add('the context profile box does not get its own reason line as its help text')}
     return ,$f.ToArray()
 }
 $saLiveReal=Get-SaLiveFindings $settingsText
@@ -4188,7 +4192,15 @@ Test-SaPlant 'the live pin flags the same-port line announced on every view run'
 Test-SaPlant 'the live pin flags the last announced reason never stored' $settingsText.Replace("        `$st['WhyText'] = `$why`n",'') $settingsText ${function:Get-SaLiveFindings}
 Test-SaPlant 'the live pin flags the last announced same-port text never stored' $settingsText.Replace("        `$f['Settings']['SameText'] = `$sameText`n",'') $settingsText ${function:Get-SaLiveFindings}
 Test-SaPlant 'the live pin flags the port box help text dropped' $settingsText.Replace("    [System.Windows.Automation.AutomationProperties]::SetHelpText(`$e['SettingsEmbeddingPortBox'], `$sameText)`n",'') $settingsText ${function:Get-SaLiveFindings}
-Test-SaPlant 'the live pin flags the requests box help text dropped' $settingsText.Replace("    [System.Windows.Automation.AutomationProperties]::SetHelpText(`$e['SettingsRequestsBox'], `$why)`n",'') $settingsText ${function:Get-SaLiveFindings}
+Test-SaPlant 'the live pin flags the requests box help text dropped' $settingsText.Replace("    [System.Windows.Automation.AutomationProperties]::SetHelpText(`$e['SettingsRequestsBox'], `$twoWhy)`n",'') $settingsText ${function:Get-SaLiveFindings}
+Test-SaPlant 'the live pin flags the requests box help text fed from the context reason (one shared reason)' $settingsText.Replace("SetHelpText(`$e['SettingsRequestsBox'], `$twoWhy)","SetHelpText(`$e['SettingsRequestsBox'], `$why)") $settingsText ${function:Get-SaLiveFindings}
+Test-SaPlant 'the live pin flags the requests reason announcement dropped' $settingsText.Replace("        if (`$twoWhy -cne '') { Send-FastLlmUiFluentLiveRegion -Element `$e['SettingsRequestsWhy'] }`n",'') $settingsText ${function:Get-SaLiveFindings}
+Test-SaPlant 'the live pin flags the requests reason announced on the context reason element' $settingsText.Replace("Send-FastLlmUiFluentLiveRegion -Element `$e['SettingsRequestsWhy']","Send-FastLlmUiFluentLiveRegion -Element `$e['SettingsContextProfileWhy']") $settingsText ${function:Get-SaLiveFindings}
+Test-SaPlant 'the live pin flags the requests reason announced from the first fill of a visit (Settling ignored)' $settingsText.Replace("    if (-not [bool] `$st['Settling'] -and [string] `$st['RequestsWhyText'] -cne `$twoWhy) {","    if ([string] `$st['RequestsWhyText'] -cne `$twoWhy) {") $settingsText ${function:Get-SaLiveFindings}
+Test-SaPlant 'the live pin flags the requests reason announced on every view run' $settingsText.Replace("    if (-not [bool] `$st['Settling'] -and [string] `$st['RequestsWhyText'] -cne `$twoWhy) {","    if (`$true) {") $settingsText ${function:Get-SaLiveFindings}
+Test-SaPlant 'the live pin flags the last announced requests reason never stored' $settingsText.Replace("        `$st['RequestsWhyText'] = `$twoWhy`n",'') $settingsText ${function:Get-SaLiveFindings}
+Test-SaPlant 'the live pin flags Enter not resetting the last announced requests reason' $settingsText.Replace("        `$enterState['RequestsWhyText'] = ''`n",'') $settingsText ${function:Get-SaLiveFindings}
+Test-SaPlant 'the live pin flags the context box help text dropped' $settingsText.Replace("    [System.Windows.Automation.AutomationProperties]::SetHelpText(`$e['SettingsContextProfileBox'], `$why)`n",'') $settingsText ${function:Get-SaLiveFindings}
 
 # ---- (c) the inline message and the port row follow the held values (A2, A3) ----
 function Get-SaInlineFindings([string]$Text){
@@ -4250,17 +4262,33 @@ function Get-SaViewFindings([string]$Text){
     if($en2.Count -ne 1 -or $en2[0].Left.Extent.Text -cne "`$e['SettingsRequestsBox'].Items[1].IsEnabled" -or $en2[0].Right.Extent.Text -cne "[bool] `$view['twoEnabled']"){[void]$f.Add('the 2 item is not enabled by view.twoEnabled alone')}
     if($null -ne $fn){
         $b=$fn.Body.Extent.Text
-        if($b -cnotmatch [regex]::Escape("if ([string] `$view['longReasonCode'] -ceq 'long-not-measured' -or [string] `$view['twoReasonCode'] -ceq 'long-not-measured') { `$why = [string] `$s.LongNotMeasured }")){[void]$f.Add('the reason line is not the LongNotMeasured string for the long-not-measured code (Long or 2)')}
-        # The context reason is written LAST, so it wins when both reasons apply (it is the actionable one).
-        $iNot=$b.IndexOf('$why = [string] $s.LongNotMeasured',[StringComparison]::Ordinal); $iCtx=$b.IndexOf('$why = [string] $s.NeedsCatalogContext',[StringComparison]::Ordinal)
-        if($iCtx -lt 0 -or $iNot -lt 0 -or $iCtx -lt $iNot){[void]$f.Add('the NeedsCatalogContext reason is not written after (so over) the LongNotMeasured reason')}
-        if($b -cnotmatch [regex]::Escape("if ([string] `$view['longReasonCode'] -ceq 'needs-catalog-context' -or [string] `$view['twoReasonCode'] -ceq 'needs-catalog-context' -or [string] (Get-FastLlmUiFluentSettingsCatalogContextHeld) -cne '') { `$why = [string] `$s.NeedsCatalogContext }")){[void]$f.Add('the reason line is not NeedsCatalogContext for the needs-catalog-context code or a held change into the context state')}
-        if($b -cnotmatch [regex]::Escape("`$e['SettingsContextProfileWhy'].Text = `$why")){[void]$f.Add('the reason line is not written to SettingsContextProfileWhy')}
+        # Each row's reason is computed from its own side (Context profile: the Long side; Requests at once: the 2 side), with one catalog-context read.
+        foreach($row in @(
+            @{ Var='$why'; Name='Context profile'; Code='longReasonCode'; Held='Test-FastLlmUiFluentSettingsLongUnmeasuredHeld'; Box='SettingsContextProfileWhy'; Other=@('twoReasonCode','Test-FastLlmUiFluentSettingsTwoUnmeasuredHeld','$twoWhy') },
+            @{ Var='$twoWhy'; Name='Requests at once'; Code='twoReasonCode'; Held='Test-FastLlmUiFluentSettingsTwoUnmeasuredHeld'; Box='SettingsRequestsWhy'; Other=@('longReasonCode','Test-FastLlmUiFluentSettingsLongUnmeasuredHeld','$why') })){
+            $v1=$row.Var
+            if($b -cnotmatch [regex]::Escape("if ([string] `$view['$($row.Code)'] -ceq 'long-not-measured') { $v1 = [string] `$s.LongNotMeasured }")){[void]$f.Add("the $($row.Name) reason line is not the LongNotMeasured string for its own long-not-measured code ($($row.Code))")}
+            if($b -cnotmatch [regex]::Escape("if ($($row.Held)) { $v1 = [string] `$s.LongNotMeasured }")){[void]$f.Add("the $($row.Name) reason line does not show LongNotMeasured for its own held unmeasured value ($($row.Held))")}
+            if($b -cnotmatch [regex]::Escape("if ([string] `$view['$($row.Code)'] -ceq 'needs-catalog-context' -or `$catalogHeld -cne '') { $v1 = [string] `$s.NeedsCatalogContext }")){[void]$f.Add("the $($row.Name) reason line is not NeedsCatalogContext for its own needs-catalog-context code or a held change into the context state")}
+            # The context reason is written LAST, so it wins when both reasons apply (it is the actionable one).
+            $iNot=$b.LastIndexOf("$v1 = [string] `$s.LongNotMeasured",[StringComparison]::Ordinal); $iCtx=$b.IndexOf("$v1 = [string] `$s.NeedsCatalogContext",[StringComparison]::Ordinal)
+            if($iCtx -lt 0 -or $iNot -lt 0 -or $iCtx -lt $iNot){[void]$f.Add("the $($row.Name) NeedsCatalogContext reason is not written after (so over) its LongNotMeasured reason")}
+            # No line that sets this row's reason reads the other row's side.
+            foreach($line in @($b -split "`n")){ if($line.Contains("$v1 = [string]")){ foreach($o in $row.Other[0..1]){ if($line.Contains($o)){[void]$f.Add("the $($row.Name) reason is fed from the other row's side ($o)")} } } }
+            if($b -cnotmatch [regex]::Escape("`$e['$($row.Box)'].Text = $v1")){[void]$f.Add("the $($row.Name) reason line is not written to $($row.Box)")}
+        }
+        if($b -cnotmatch [regex]::Escape("`$catalogHeld = [string] (Get-FastLlmUiFluentSettingsCatalogContextHeld)")){[void]$f.Add('the catalog-context check is not read once from Get-FastLlmUiFluentSettingsCatalogContextHeld')}
+        if(@([regex]::Matches($b,'\$twoWhy = \[string\]')).Count -lt 1 -or @([regex]::Matches($b,'(?<![A-Za-z])\$why = \[string\]')).Count -lt 1){[void]$f.Add('the two reasons are not separate variables ($why for Context profile, $twoWhy for Requests at once)')}
     }
     $xg=@([regex]::Matches($Text,'x:Name="SettingsEmbeddingsGroup"[^>]*>'))
     if($xg.Count -ne 1 -or $xg[0].Value -cnotmatch 'Visibility="Collapsed"'){[void]$f.Add('the Embeddings rows are not collapsed at first')}
     $xw=@([regex]::Matches($Text,'x:Name="SettingsContextProfileWhy"[^>]*>'))
     if($xw.Count -ne 1 -or $xw[0].Value -cnotmatch 'Visibility="Collapsed"'){[void]$f.Add('the Long reason line is not collapsed at first')}
+    $xr=@([regex]::Matches($Text,'x:Name="SettingsRequestsWhy"[^>]*>'))
+    if($xr.Count -ne 1 -or $xr[0].Value -cnotmatch 'Visibility="Collapsed"'){[void]$f.Add('the Requests at once reason line is not collapsed at first')}
+    elseif($xw.Count -eq 1 -and ($xr[0].Value -creplace 'SettingsRequestsWhy','SettingsContextProfileWhy') -cne $xw[0].Value){[void]$f.Add('the Requests at once reason line does not have the same attributes and style as the Context profile reason line (incl. LiveSetting)')}
+    # The Requests reason sits right under the Requests row (after its box and help, before the next group).
+    if($Text -cnotmatch 'x:Name="SettingsRequestsHelp"[^>]*/>\s*<TextBlock x:Name="SettingsRequestsWhy"'){[void]$f.Add('the Requests at once reason line is not right under the Requests at once row')}
     return ,$f.ToArray()
 }
 $saViewReal=Get-SaViewFindings $settingsText
@@ -4275,6 +4303,14 @@ Test-SaPlant 'the view pin flags the context size fed from a literal 0' $setting
 Test-SaPlant 'the view pin flags the saved slots dropped from the view' $settingsText.Replace("-SavedSlots ([int] `$st['Saved'].slots)","-SavedSlots 1") $settingsText ${function:Get-SaViewFindings}
 Test-SaPlant 'the view pin flags the 2 measured answer ignored' $settingsText.Replace("-TwoMeasured ([bool] `$st['TwoMeasured'])","-TwoMeasured `$true") $settingsText ${function:Get-SaViewFindings}
 Test-SaPlant 'the view pin flags Long always enabled' $settingsText.Replace("Items[1].IsEnabled = [bool] `$view['longEnabled']","Items[1].IsEnabled = `$true") $settingsText ${function:Get-SaViewFindings}
+Test-SaPlant 'the view pin flags the requests reason fed from the long code' $settingsText.Replace("[string] `$view['twoReasonCode'] -ceq 'long-not-measured'","[string] `$view['longReasonCode'] -ceq 'long-not-measured'") $settingsText ${function:Get-SaViewFindings}
+Test-SaPlant 'the view pin flags the requests reason fed from the long catalog code' $settingsText.Replace("[string] `$view['twoReasonCode'] -ceq 'needs-catalog-context'","[string] `$view['longReasonCode'] -ceq 'needs-catalog-context'") $settingsText ${function:Get-SaViewFindings}
+Test-SaPlant 'the view pin flags the requests reason fed from the Long held helper' $settingsText.Replace("if (Test-FastLlmUiFluentSettingsTwoUnmeasuredHeld) { `$twoWhy","if (Test-FastLlmUiFluentSettingsLongUnmeasuredHeld) { `$twoWhy") $settingsText ${function:Get-SaViewFindings}
+Test-SaPlant 'the view pin flags one shared reason again (the requests line written from $why)' $settingsText.Replace("`$e['SettingsRequestsWhy'].Text = `$twoWhy","`$e['SettingsRequestsWhy'].Text = `$why") $settingsText ${function:Get-SaViewFindings}
+Test-SaPlant 'the view pin flags the context reason fed from the 2 side' $settingsText.Replace("[string] `$view['longReasonCode'] -ceq 'long-not-measured') { `$why","[string] `$view['longReasonCode'] -ceq 'long-not-measured' -or [string] `$view['twoReasonCode'] -ceq 'long-not-measured') { `$why") $settingsText ${function:Get-SaViewFindings}
+Test-SaPlant 'the view pin flags the requests reason precedence wrong (the context reason written first)' $settingsText.Replace("-cne '') { `$twoWhy = [string] `$s.NeedsCatalogContext }","-cne '') { if (`$twoWhy -ceq '') { `$twoWhy = [string] `$s.NeedsCatalogContext } }") $settingsText ${function:Get-SaViewFindings}
+Test-SaPlant 'the view pin flags the requests reason line missing from the XAML' $settingsText.Replace('x:Name="SettingsRequestsWhy"','x:Name="SettingsRequestsWhyX"') $settingsText ${function:Get-SaViewFindings}
+Test-SaPlant 'the view pin flags the requests reason line without the live setting' $settingsText.Replace('x:Name="SettingsRequestsWhy" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource FastLlm.TextSecondaryBrush}"'+"`n"+'                     AutomationProperties.LiveSetting="Polite"/>','x:Name="SettingsRequestsWhy" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource FastLlm.TextSecondaryBrush}"/>') $settingsText ${function:Get-SaViewFindings}
 Test-SaPlant 'the view pin flags the reason line dropped' $settingsText.Replace("{ `$why = [string] `$s.LongNotMeasured }","{ `$why = '' }") $settingsText ${function:Get-SaViewFindings}
 Test-SaPlant 'the view pin flags the Embeddings group shown on Enter' $settingsText.Replace('x:Name="SettingsEmbeddingsGroup" Visibility="Collapsed"','x:Name="SettingsEmbeddingsGroup"') $settingsText ${function:Get-SaViewFindings}
 Test-SaPlant 'the view pin flags the availability fed from a literal' $settingsText.Replace("-EmbeddingsAvailable ([bool] `$st['EmbeddingsAvailable'])","-EmbeddingsAvailable `$true") $settingsText ${function:Get-SaViewFindings}
