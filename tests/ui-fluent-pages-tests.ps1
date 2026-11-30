@@ -1509,6 +1509,17 @@ function Invoke-P4a-CardAttachReady {
         Check ([string]$els.StatusHeadline.Text -ceq 'Background run found') 'P4a a pending start with its Ready identity observed shows the Background run found headline' "headline='$($els.StatusHeadline.Text)'"
         Check ($els.AttachButton.Visibility -eq [System.Windows.Visibility]::Visible -and $els.AttachButton.IsEnabled) 'P4a Home Attach is visible and enabled' "visibility=$($els.AttachButton.Visibility) enabled=$($els.AttachButton.IsEnabled)"
         Check ($els.StopButton.Visibility -eq [System.Windows.Visibility]::Collapsed -and $els.StartSplit.Visibility -eq [System.Windows.Visibility]::Collapsed) 'P4a Stop and Start are not the main action' "stop=$($els.StopButton.Visibility) start=$($els.StartSplit.Visibility)"
+        # An attention note on a ready, attachable background run: the headline stays Needs attention and Home still offers Attach (the card and the control agree)
+        $bgAttn = Get-UiBackgroundFixture -Name 'ready-attachable'
+        $bgAttn.attention = 'x'
+        $script:shellSnap = New-ShellSnap @{ Background = $bgAttn }
+        $attachRule = [bool](Get-FastLlmUiControlStates -Snapshot $script:shellSnap).backgroundAttach
+        $adapter.Enabled = $attachRule
+        Invoke-FastLlmUiFluentTick
+        Invoke-Pump 50
+        Check $attachRule 'P4a the Attach control rule is enabled for an attention note on a ready, attachable background run' "attachRule=$attachRule"
+        Check ([string]$els.StatusHeadline.Text -ceq 'Needs attention') 'P4a an attention note keeps the Needs attention headline' "headline='$($els.StatusHeadline.Text)'"
+        Check ($els.AttachButton.Visibility -eq [System.Windows.Visibility]::Visible -and $els.AttachButton.IsEnabled -and $els.StopButton.Visibility -eq [System.Windows.Visibility]::Collapsed -and $els.StartSplit.Visibility -eq [System.Windows.Visibility]::Collapsed) 'P4a Home Attach is visible and enabled on the Needs attention card' "attach=$($els.AttachButton.Visibility) enabled=$($els.AttachButton.IsEnabled) stop=$($els.StopButton.Visibility) start=$($els.StartSplit.Visibility)"
         # A different request id is not ours: the card stays Starting with Stop and no Attach
         $bg2 = Get-UiBackgroundFixture -Name 'ready-attachable'
         $bg2.pendingRequestId = 'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4'

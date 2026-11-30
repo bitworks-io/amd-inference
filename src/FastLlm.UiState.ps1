@@ -290,8 +290,10 @@ function Get-FastLlmUiCardState {
         $state = 'needs-attention'; $tone = 'caution'; $reason = 'unverified'
     } elseif ($bg.attention) {                                        # row 6: an attention note
         $state = 'needs-attention'; $tone = 'caution'; $reason = 'attention'
+        if ($attachReady) { $action = 'attach' }                      # the headline stays; Attach is offered when the Attach control is enabled
     } elseif ($occupied -and -not $active) {                          # row 6: occupied while idle
         $state = 'needs-attention'; $tone = 'caution'; $reason = 'occupied'
+        if ($attachReady) { $action = 'attach' }
     } elseif ($attached -and $healthChecked -and $attachable) {       # row 7: attached, health checked
         $state = 'running-background'; $tone = 'success'; $action = 'stop'
     } elseif ($Snapshot.RunReady -and -not $attachReady) {            # row 7: serving (not a background run still to attach)
