@@ -878,8 +878,15 @@ function Invoke-FastLlmUiFluentSettingsSave {
         if([int]$values.slots -ne [int]$st['Saved'].slots){$extra['KvSlots']=[int]$values.slots}
         if([string]$values.embeddings -cne [string]$st['Saved'].embeddings){$extra['Embeddings']=[string]$values.embeddings}
         if([int]$values.embeddingPort -ne [int]$st['Saved'].embeddingPort){$extra['EmbeddingPort']=[int]$values.embeddingPort}
-        Set-FastLlmServingSettings -InstallRoot $script:installPath -ServerPort ([int]$values.serverPort) -Thinking $savedThinking -ChatPage ([string]$values.chatPage) -IdleStopMinutes $savedIdle @extra
-        Set-FastLlmUiAllowSwitch -InstallRoot $script:settingsRoot -Value ([bool]$values.allowSwitch)
+        # A write happens only when something it carries differs from the saved values (an untouched Save writes no file); a changed value still writes the whole
+        # serving call as above.
+        $writes=Get-FastLlmUiSettingsWrites -Saved (ConvertFrom-FastLlmUiSettingsHeld -Held $st['Saved']) -Held $values
+        if([bool]$writes.serving){
+            Set-FastLlmServingSettings -InstallRoot $script:installPath -ServerPort ([int]$values.serverPort) -Thinking $savedThinking -ChatPage ([string]$values.chatPage) -IdleStopMinutes $savedIdle @extra
+        }
+        if([bool]$writes.allowSwitch){
+            Set-FastLlmUiAllowSwitch -InstallRoot $script:settingsRoot -Value ([bool]$values.allowSwitch)
+        }
         $script:uiSettings.allowSwitch=[bool]$values.allowSwitch
         $after=[pscustomobject]@{serverPort=[int]$values.serverPort;thinking=$savedThinking;chatPage=[string]$values.chatPage;idleStopMinutes=$savedIdle;apiKey=[string]$savedApiKey;allowSwitch=[bool]$values.allowSwitch;contextProfile=[string]$values.contextProfile;slots=[int]$values.slots;embeddings=[string]$values.embeddings;embeddingPort=[int]$values.embeddingPort}
         $saved = $true

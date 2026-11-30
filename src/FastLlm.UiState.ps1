@@ -353,6 +353,23 @@ function ConvertFrom-FastLlmUiSettingsHeld {
     }
 }
 
+# Which of Save's settings writes are needed: the values Save would write (ConvertFrom-FastLlmUiSettingsHeld of the held edits) against the same conversion of the
+# saved values. serving = any of the eight serving values differs (then the one serving write carries all of them, as it always did); allowSwitch = the switch
+# differs. When nothing differs both are $false and Save writes no file at all. Pure; the key decision is made separately (Get-FastLlmUiApiKeySaveAction).
+function Get-FastLlmUiSettingsWrites {
+    param([Parameter(Mandatory=$true)]$Saved,[Parameter(Mandatory=$true)]$Held)
+    $serving = [bool]([int]$Held.serverPort -ne [int]$Saved.serverPort -or
+        [string]$Held.thinking -cne [string]$Saved.thinking -or
+        [string]$Held.chatPage -cne [string]$Saved.chatPage -or
+        [int]$Held.idleStopMinutes -ne [int]$Saved.idleStopMinutes -or
+        [string]$Held.contextProfile -cne [string]$Saved.contextProfile -or
+        [int]$Held.slots -ne [int]$Saved.slots -or
+        [string]$Held.embeddings -cne [string]$Saved.embeddings -or
+        [int]$Held.embeddingPort -ne [int]$Saved.embeddingPort)
+    $allowSwitch = [bool]([bool]$Held.allowSwitch -ne [bool]$Saved.allowSwitch)
+    return [pscustomobject][ordered]@{ serving = $serving; allowSwitch = $allowSwitch }
+}
+
 # The "Require an API key" box as one of three strings, from a checkbox IsChecked ($true, $false or $null for the indeterminate state).
 function ConvertTo-FastLlmUiKeyBoxState {
     param([AllowNull()]$IsChecked)
