@@ -132,7 +132,8 @@ function New-FastLlmSignInHost {
         }
         IsOccupied = { param($InstallRoot) Test-FastLlmBackgroundOperationOccupied -InstallRoot $InstallRoot }
         Sleep = { param($Seconds) Start-Sleep -Seconds $Seconds }
-        Start = { param($Arguments) Start-FastLlmBackgroundHost @Arguments | Out-Null }
+        # Returns what the host start returned (its request id is recorded with a 'started' result, so a later refusal by that host can be tied back to it).
+        Start = { param($Arguments) return (Start-FastLlmBackgroundHost @Arguments) }
     }
 }
 if (-not (Get-Variable -Scope Script -Name FastLlmSignInHost -ErrorAction SilentlyContinue)) {
@@ -161,7 +162,7 @@ function Get-FastLlmSignInStateFolder {
 }
 
 function Write-FastLlmSignInResult {
-    param([string]$InstallRoot, [string]$Result, $FailureCode)
+    param([string]$InstallRoot, [string]$Result, $FailureCode, [string]$RequestId = '')
     $state = Get-FastLlmSignInStateFolder -InstallRoot $InstallRoot
     $target = Join-Path $state $script:FastLlmSignInResultFile
     if (Test-Path -LiteralPath $target) {
@@ -173,6 +174,8 @@ function Write-FastLlmSignInResult {
         result = $Result
         failureCode = $FailureCode
     }
+    # The background host's request id (a 32-character id, no path or secret), only with a 'started' result: it ties a later refusal recorded by that host to this start.
+    if ($RequestId -cmatch '^[0-9a-f]{32}$') { $document.requestId = $RequestId }
     $text = ($document | ConvertTo-Json -Compress)
     $temporary = Join-Path $state ($script:FastLlmSignInResultFile + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
     $backup = Join-Path $state ($script:FastLlmSignInResultFile + '.' + [Guid]::NewGuid().ToString('N') + '.bak.tmp')
@@ -239,6 +242,7 @@ function Invoke-FastLlmSignInLaunch {
     if ($DelaySeconds -gt 0) { & $sleep $DelaySeconds }
     $request = Read-FastLlmSignInRequest -InstallRoot $InstallRoot
     if (-not $request.ok) { return (Write-FastLlmSignInResult -InstallRoot $InstallRoot -Result 'needs-setup' -FailureCode $request.code) }
+    $startedRequestId = ''
     try {
         $isOccupied = $hostSeam.IsOccupied
         if (& $isOccupied $InstallRoot) { return (Write-FastLlmSignInResult -InstallRoot $InstallRoot -Result 'skipped-occupied' -FailureCode $null) }
@@ -253,7 +257,10 @@ function Invoke-FastLlmSignInLaunch {
         $arguments.InstallRoot = $InstallRoot
         $arguments.NoWait = $true
         $start = $hostSeam.Start
-        & $start $arguments
+        $startOutput = @(& $start $arguments)
+        foreach ($item in $startOutput) {
+            if ($null -ne $item -and $null -ne $item.PSObject.Properties['requestId'] -and [string]$item.requestId -cmatch '^[0-9a-f]{32}$') { $startedRequestId = [string]$item.requestId }
+        }
     } catch {
         $message = [string]$_.Exception.Message
         if ($message -match 'active serving operation') { return (Write-FastLlmSignInResult -InstallRoot $InstallRoot -Result 'skipped-occupied' -FailureCode $null) }
@@ -268,7 +275,7 @@ function Invoke-FastLlmSignInLaunch {
         elseif ($message -match 'standard-user') { $code = 'elevated-session' }
         return (Write-FastLlmSignInResult -InstallRoot $InstallRoot -Result 'host-failed' -FailureCode $code)
     }
-    return (Write-FastLlmSignInResult -InstallRoot $InstallRoot -Result 'started' -FailureCode $null)
+    return (Write-FastLlmSignInResult -InstallRoot $InstallRoot -Result 'started' -FailureCode $null -RequestId $startedRequestId)
 }
 
 # --- the window and command-line switch ---------------------------------------------------------------------------------
@@ -295,8 +302,44 @@ function Read-FastLlmSignInResult {
         }
         $code = $null
         if ($names -ccontains 'failureCode' -and $null -ne $document.failureCode) { $code = [string]$document.failureCode }
-        return [pscustomobject]@{ time = $time; result = [string]$document.result; failureCode = $code }
+        $requestId = ''
+        if ($names -ccontains 'requestId' -and [string]$document.requestId -cmatch '^[0-9a-f]{32}$') { $requestId = [string]$document.requestId }
+        return [pscustomobject]@{ time = $time; result = [string]$document.result; failureCode = $code; requestId = $requestId }
     } catch { return $null }
+}
+
+# What the background host recorded about its own run (state\background-host.json): the request id, the phase and, for a failed run, its short failure code.
+# $null when there is no record or it cannot be read. Only a code of the plain lower-case form is taken; never any message text.
+function Read-FastLlmSignInHostRecord {
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][string]$InstallRoot)
+    $path = Join-Path (Join-Path ([IO.Path]::GetFullPath($InstallRoot)) 'state') 'background-host.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    try {
+        $item = Get-Item -LiteralPath $path -Force
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -gt 65536) { return $null }
+        $document = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path)) -ErrorAction Stop
+        $names = @($document.PSObject.Properties.Name)
+        if ($names -cnotcontains 'requestId' -or $names -cnotcontains 'phase') { return $null }
+        $code = ''
+        if ($names -ccontains 'failureCode' -and $null -ne $document.failureCode -and [string]$document.failureCode -cmatch '^[a-z][a-z0-9-]{0,59}$') { $code = [string]$document.failureCode }
+        return [pscustomobject]@{ requestId = [string]$document.requestId; phase = [string]$document.phase; failureCode = $code }
+    } catch { return $null }
+}
+
+# The last start at sign-in as it really ended. A 'started' result only says the background host was launched; when that same host (the request id recorded with the
+# result) then recorded a failed run, the result is the host's refusal or failure instead. Anything else (no id, another host's record, a run that did not fail) is
+# the recorded result as it was. Pure: both records are passed in.
+function Get-FastLlmSignInEffectiveResult {
+    [CmdletBinding()]
+    param($Result, $HostRecord)
+    if ($null -eq $Result -or $null -eq $HostRecord) { return $Result }
+    if ([string]$Result.result -cne 'started') { return $Result }
+    if ([string]$Result.requestId -cnotmatch '^[0-9a-f]{32}$' -or [string]$HostRecord.requestId -cne [string]$Result.requestId) { return $Result }
+    if ([string]$HostRecord.phase -cne 'failed') { return $Result }
+    $code = [string]$HostRecord.failureCode
+    if ([string]::IsNullOrWhiteSpace($code)) { $code = 'host-start-failed' }
+    return [pscustomobject]@{ time = [string]$Result.time; result = 'host-failed'; failureCode = $code; requestId = [string]$Result.requestId }
 }
 
 # Plain words for the last attempt. Only the short recorded code is shown, never an exception message.
@@ -318,6 +361,8 @@ function Get-FastLlmSignInResultText {
         'host-failed' {
             $code = [string]$Result.failureCode
             if ([string]::IsNullOrWhiteSpace($code)) { $code = 'host-start-failed' }
+            # The host refused the saved context profile or requests at once (no measured setup): the same line the window shows for that refusal when it opens.
+            if ($code -ceq 'serving-profile-not-measured' -and (Get-Command -Name Get-FastLlmSavedServingFailureText -ErrorAction SilentlyContinue)) { return (Get-FastLlmSavedServingFailureText -Code $code) }
             # Embeddings are on and the start was refused for them: say it was not started, why, and the two ways to fix it (fixed wording).
             if ($code -ceq 'embeddings-no-model') {
                 return 'FastLLM did not start at sign-in' + $when + ': embeddings are on, but no embedding model is installed. Install an approved embedding model, or turn embeddings off (Settings, or fast-llm.ps1 settings -Embeddings off).'
@@ -359,7 +404,7 @@ function Get-FastLlmSignInSettingsView {
     [CmdletBinding()]
     param([Parameter(Mandatory=$true)][string]$AppRoot, [Parameter(Mandatory=$true)][string]$InstallRoot)
     $state = Get-FastLlmSignInStartState -AppRoot $AppRoot
-    $result = Read-FastLlmSignInResult -InstallRoot $InstallRoot
+    $result = Get-FastLlmSignInEffectiveResult -Result (Read-FastLlmSignInResult -InstallRoot $InstallRoot) -HostRecord (Read-FastLlmSignInHostRecord -InstallRoot $InstallRoot)
     return [pscustomobject]@{
         checked = ([bool]$state.on -and [string]$state.reason -ceq 'on')
         reason = [string]$state.reason

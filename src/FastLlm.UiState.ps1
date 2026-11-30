@@ -290,8 +290,10 @@ function Get-FastLlmUiCardState {
         $state = 'needs-attention'; $tone = 'caution'; $reason = 'unverified'
     } elseif ($bg.attention) {                                        # row 6: an attention note
         $state = 'needs-attention'; $tone = 'caution'; $reason = 'attention'
+        if ($attachReady) { $action = 'attach' }                      # the headline stays; Attach is offered when the Attach control is enabled
     } elseif ($occupied -and -not $active) {                          # row 6: occupied while idle
         $state = 'needs-attention'; $tone = 'caution'; $reason = 'occupied'
+        if ($attachReady) { $action = 'attach' }
     } elseif ($attached -and $healthChecked -and $attachable) {       # row 7: attached, health checked
         $state = 'running-background'; $tone = 'success'; $action = 'stop'
     } elseif ($Snapshot.RunReady -and -not $attachReady) {            # row 7: serving (not a background run still to attach)
@@ -351,6 +353,23 @@ function ConvertFrom-FastLlmUiSettingsHeld {
         embeddings      = [string]$(if ($Held.PSObject.Properties['embeddings']) { [string]$Held.embeddings } else { 'off' })
         embeddingPort   = [int]$(if ($Held.PSObject.Properties['embeddingPort']) { [int]$Held.embeddingPort } else { 8081 })
     }
+}
+
+# Which of Save's settings writes are needed: the values Save would write (ConvertFrom-FastLlmUiSettingsHeld of the held edits) against the same conversion of the
+# saved values. serving = any of the eight serving values differs (then the one serving write carries all of them, as it always did); allowSwitch = the switch
+# differs. When nothing differs both are $false and Save writes no file at all. Pure; the key decision is made separately (Get-FastLlmUiApiKeySaveAction).
+function Get-FastLlmUiSettingsWrites {
+    param([Parameter(Mandatory=$true)]$Saved,[Parameter(Mandatory=$true)]$Held)
+    $serving = [bool]([int]$Held.serverPort -ne [int]$Saved.serverPort -or
+        [string]$Held.thinking -cne [string]$Saved.thinking -or
+        [string]$Held.chatPage -cne [string]$Saved.chatPage -or
+        [int]$Held.idleStopMinutes -ne [int]$Saved.idleStopMinutes -or
+        [string]$Held.contextProfile -cne [string]$Saved.contextProfile -or
+        [int]$Held.slots -ne [int]$Saved.slots -or
+        [string]$Held.embeddings -cne [string]$Saved.embeddings -or
+        [int]$Held.embeddingPort -ne [int]$Saved.embeddingPort)
+    $allowSwitch = [bool]([bool]$Held.allowSwitch -ne [bool]$Saved.allowSwitch)
+    return [pscustomobject][ordered]@{ serving = $serving; allowSwitch = $allowSwitch }
 }
 
 # The "Require an API key" box as one of three strings, from a checkbox IsChecked ($true, $false or $null for the indeterminate state).
@@ -436,7 +455,7 @@ function Get-FastLlmUiSettingsExitDecision {
 # The Enter, Escape and close-box answers of a message box, as a pure function of its button set and default button (what Windows does for a MessageBox).
 # DefaultButton is MessageBox's own default, Button1, for a call site that passes none. An id is OK, Cancel, Yes or No; '' means "nothing happens".
 # OK: Enter, Escape and the close box answer OK. OKCancel: Enter answers the default button, Escape and the close box answer Cancel.
-# YesNo: Enter answers the default button; Escape does nothing and the close box is disabled (closeEnabled is false, close is '').
+# YesNo: Enter answers the default button; Escape answers No (the non-destructive answer of every Yes/No box); the close box is still disabled (closeEnabled is false, close is '').
 function Get-FastLlmUiDialogKeyPlan {
     param(
         [Parameter(Mandatory=$true)][ValidateSet('OK','OKCancel','YesNo')][string]$Buttons,
@@ -451,7 +470,7 @@ function Get-FastLlmUiDialogKeyPlan {
         }
         default {
             $enter='Yes'; if($second){$enter='No'}
-            return @{ order=[string[]]@('Yes','No'); enter=$enter; escape=''; close=''; closeEnabled=$false }
+            return @{ order=[string[]]@('Yes','No'); enter=$enter; escape='No'; close=''; closeEnabled=$false }
         }
     }
 }

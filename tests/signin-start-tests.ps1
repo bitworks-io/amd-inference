@@ -561,6 +561,121 @@ Write-SwitchResult $root '{"time":"2026-01-02T03:04:05Z","result":"started","fai
 $script:FastLlmSignInRegistry = New-FakeRegistry
 Assert-True ((Get-FastLlmSignInSettingsView -AppRoot $switchApp -InstallRoot $root).lastResultText -like 'Started at sign-in*') 'the view carries the last result text'
 
+# --- a 'started' result that the background host then refused or failed (the line never keeps saying "Started at sign-in") ---------------------------------------
+# Invoke-FastLlmSignInLaunch records the host's request id with 'started'; the view reads the host's own record (state\background-host.json) and, when the same request
+# failed there, shows the host's refusal or failure. Everything else is shown as recorded. Each check runs against the real functions and against planted copies.
+$rid1 = '0123456789abcdef0123456789abcdef'
+$rid2 = 'fedcba9876543210fedcba9876543210'
+$startedAt = '2026-01-02T03:04:05Z'
+$startedLine = 'Started at sign-in (' + $startedAt + ').'
+$refusalLine = Get-FastLlmSavedServingFailureText -Code 'serving-profile-not-measured'
+Assert-True ($refusalLine -like 'The last start did not run: the context profile or requests-at-once setting*') 'the existing refusal text is the one the window shows when it opens'
+function Write-HostRecord($Root, $Json) { [IO.File]::WriteAllText((Join-Path $Root 'state/background-host.json'), $Json, (New-Object Text.UTF8Encoding($false))) }
+function Get-SignInView($StartedJson, $HostJson) {
+    $r = New-SwitchInstall
+    if ($null -ne $StartedJson) { Write-SwitchResult $r $StartedJson }
+    if ($null -ne $HostJson) { Write-HostRecord $r $HostJson }
+    $script:FastLlmSignInRegistry = New-FakeRegistry
+    return (Get-FastLlmSignInSettingsView -AppRoot $switchApp -InstallRoot $r)
+}
+$startedWithId = '{"time":"' + $startedAt + '","result":"started","failureCode":null,"requestId":"' + $rid1 + '"}'
+$startedNoId = '{"time":"' + $startedAt + '","result":"started","failureCode":null}'
+function Get-HostJson([string]$Id, [string]$Phase, $Code) {
+    $codeText = 'null'; if ($null -ne $Code) { $codeText = '"' + $Code + '"' }
+    return '{"schemaVersion":1,"kind":"fastllm-private-background-host","requestId":"' + $Id + '","phase":"' + $Phase + '","modelId":null,"failureCode":' + $codeText + ',"failureReason":null}'
+}
+function Get-SignInLineFindings {
+    $f = New-Object System.Collections.ArrayList
+    $cases = @(
+        @{ Name = 'refused for no measured setup (same request)'; Started = $startedWithId; Host = (Get-HostJson $rid1 'failed' 'serving-profile-not-measured'); Want = $refusalLine }
+        @{ Name = 'failed with another code (same request)'; Started = $startedWithId; Host = (Get-HostJson $rid1 'failed' 'background-start-or-runtime-failed'); Want = ('Start at sign-in failed: background-start-or-runtime-failed (' + $startedAt + ').') }
+        @{ Name = 'failed with no code (same request)'; Started = $startedWithId; Host = (Get-HostJson $rid1 'failed' $null); Want = ('Start at sign-in failed: host-start-failed (' + $startedAt + ').') }
+        @{ Name = 'failed with a code that is not a plain code (never shown)'; Started = $startedWithId; Host = (Get-HostJson $rid1 'failed' 'secret-looking fl-TEXT'); Want = ('Start at sign-in failed: host-start-failed (' + $startedAt + ').') }
+        @{ Name = 'refused for embeddings (same request)'; Started = $startedWithId; Host = (Get-HostJson $rid1 'failed' 'embeddings-no-model'); Want = ('FastLLM did not start at sign-in (' + $startedAt + '): embeddings are on, but no embedding model is installed. Install an approved embedding model, or turn embeddings off (Settings, or fast-llm.ps1 settings -Embeddings off).') }
+        @{ Name = 'started and still loading'; Started = $startedWithId; Host = (Get-HostJson $rid1 'loading' $null); Want = $startedLine }
+        @{ Name = 'started and stopped normally'; Started = $startedWithId; Host = (Get-HostJson $rid1 'stopped' $null); Want = $startedLine }
+        @{ Name = 'started, no host record'; Started = $startedWithId; Host = $null; Want = $startedLine }
+        @{ Name = 'an older refusal of another start (different request id)'; Started = $startedWithId; Host = (Get-HostJson $rid2 'failed' 'serving-profile-not-measured'); Want = $startedLine }
+        @{ Name = 'a result with no request id beside a failed host record'; Started = $startedNoId; Host = (Get-HostJson $rid1 'failed' 'serving-profile-not-measured'); Want = $startedLine }
+        @{ Name = 'a result with no request id beside a host record with an empty id'; Started = $startedNoId; Host = (Get-HostJson '' 'failed' 'serving-profile-not-measured'); Want = $startedLine }
+        @{ Name = 'a malformed host record'; Started = $startedWithId; Host = '{ not json'; Want = $startedLine }
+        @{ Name = 'a failed host record and no sign-in result at all'; Started = $null; Host = (Get-HostJson $rid1 'failed' 'serving-profile-not-measured'); Want = 'No start at sign-in has been recorded yet.' }
+    )
+    foreach ($case in $cases) {
+        $view = Get-SignInView $case.Started $case.Host
+        if ([string]$view.lastResultText -cne [string]$case.Want) { [void]$f.Add("$($case.Name): the line is '$($view.lastResultText)', expected '$($case.Want)'") }
+    }
+    # The command line prints the same line and the same result fields.
+    $view = Get-SignInView $startedWithId (Get-HostJson $rid1 'failed' 'serving-profile-not-measured')
+    $fields = Get-FastLlmSignInCliFields -View $view
+    if ([string]$fields.lastSignInStart.result -cne 'host-failed' -or [string]$fields.lastSignInStart.failureCode -cne 'serving-profile-not-measured') { [void]$f.Add("the command line fields say $($fields.lastSignInStart.result)/$($fields.lastSignInStart.failureCode) after a refused start") }
+    if (@(Format-FastLlmSignInCliLines -View $view) -cnotcontains ('lastSignInStart: ' + $refusalLine)) { [void]$f.Add('the command line does not print the refusal text for a refused start') }
+    $view = Get-SignInView $startedWithId (Get-HostJson $rid1 'loading' $null)
+    if (@(Format-FastLlmSignInCliLines -View $view) -cnotcontains ('lastSignInStart: ' + $startedLine)) { [void]$f.Add('the command line does not print "Started at sign-in" for a start the host did not refuse') }
+    # The recorded result itself is read back with its request id (and without one when it carries an odd one).
+    $r = New-SwitchInstall; Write-SwitchResult $r $startedWithId
+    if ([string](Read-FastLlmSignInResult -InstallRoot $r).requestId -cne $rid1) { [void]$f.Add('the recorded request id is not read back') }
+    $r = New-SwitchInstall; Write-SwitchResult $r ('{"time":"' + $startedAt + '","result":"started","failureCode":null,"requestId":"not an id"}')
+    if ([string](Read-FastLlmSignInResult -InstallRoot $r).requestId -cne '') { [void]$f.Add('an odd request id is read back') }
+    return $f.ToArray()
+}
+function Get-LaunchRecordFindings {
+    $f = New-Object System.Collections.ArrayList
+    $hostRequestId = $rid1
+    $withId = New-FakeHost
+    $withId.Start = { param($Arguments) return [pscustomobject]@{ phase = 'starting'; occupied = $true; requestId = $hostRequestId } }.GetNewClosure()
+    $r = New-Install
+    $null = Invoke-Case $withId $r
+    $file = Get-Content -LiteralPath (Join-Path $r 'state/signin-start.json') -Raw | ConvertFrom-Json
+    if ([string]$file.result -cne 'started' -or $null -eq $file.PSObject.Properties['requestId'] -or [string]$file.PSObject.Properties['requestId'].Value -cne $rid1) { [void]$f.Add('a started launch does not record the host request id with its result') }
+    $oddId = New-FakeHost
+    $oddId.Start = { param($Arguments) return [pscustomobject]@{ requestId = 'not-an-id' } }
+    $r = New-Install
+    $null = Invoke-Case $oddId $r
+    $names = (@((Get-Content -LiteralPath (Join-Path $r 'state/signin-start.json') -Raw | ConvertFrom-Json).PSObject.Properties.Name | Sort-Object) -join ',')
+    if ($names -cne 'failureCode,result,time') { [void]$f.Add("an odd request id is recorded: $names") }
+    $failing = New-FakeHost -StartBehavior 'throw'
+    $r = New-Install
+    $null = Invoke-Case $failing $r
+    $names = (@((Get-Content -LiteralPath (Join-Path $r 'state/signin-start.json') -Raw | ConvertFrom-Json).PSObject.Properties.Name | Sort-Object) -join ',')
+    if ($names -cne 'failureCode,result,time') { [void]$f.Add("a failed launch records a request id: $names") }
+    return $f.ToArray()
+}
+$signInText = [IO.File]::ReadAllText((Join-Path $repo 'src/FastLlm.SignInStart.ps1'))
+function Get-FunctionText([string]$Name) {
+    $ast = [Management.Automation.Language.Parser]::ParseInput($signInText, [ref]$null, [ref]$null)
+    $found = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $Name }, $true))
+    if ($found.Count -ne 1) { throw "ASSERT: $Name is not defined once" }
+    return [string]$found[0].Extent.Text
+}
+function Test-PlantedFunction([string]$Name, [string]$FunctionName, [string]$From, [string]$To, [scriptblock]$Finder) {
+    $original = Get-FunctionText $FunctionName
+    Assert-True ($original.Contains($From)) "mutation setup: the anchor for '$Name' is in $FunctionName"
+    $planted = $original.Replace($From, $To)
+    $found = @(& { . ([scriptblock]::Create($planted)); & $Finder })
+    Assert-True ($planted -cne $original -and $found.Count -ge 1) "mutation check: the refused-start tests flag $Name"
+}
+$lineFindings = @(Get-SignInLineFindings)
+foreach ($x in $lineFindings) { Write-Host "FINDING: $x" }
+Assert-True ($lineFindings.Count -eq 0) "a 'started' result is shown as the host's refusal or failure only when the same host request failed there, and as recorded otherwise"
+$launchFindings = @(Get-LaunchRecordFindings)
+foreach ($x in $launchFindings) { Write-Host "FINDING: $x" }
+Assert-True ($launchFindings.Count -eq 0) "a started launch records the host's request id with its result, and nothing else records one"
+$lineFinder = { Get-SignInLineFindings }
+$launchFinder = { Get-LaunchRecordFindings }
+Test-PlantedFunction 'the host record never applied (the view reads the result alone)' 'Get-FastLlmSignInSettingsView' 'Get-FastLlmSignInEffectiveResult -Result (Read-FastLlmSignInResult -InstallRoot $InstallRoot) -HostRecord (Read-FastLlmSignInHostRecord -InstallRoot $InstallRoot)' 'Read-FastLlmSignInResult -InstallRoot $InstallRoot' $lineFinder
+Test-PlantedFunction 'a refusal of any request applied (the request id not compared)' 'Get-FastLlmSignInEffectiveResult' ' -or [string]$HostRecord.requestId -cne [string]$Result.requestId' '' $lineFinder
+Test-PlantedFunction 'a result without a request id applied (the id not required)' 'Get-FastLlmSignInEffectiveResult' "[string]`$Result.requestId -cnotmatch '^[0-9a-f]{32}`$' -or " '' $lineFinder
+Test-PlantedFunction 'a host that did not fail applied (the phase not checked)' 'Get-FastLlmSignInEffectiveResult' "if ([string]`$HostRecord.phase -cne 'failed') { return `$Result }" '' $lineFinder
+Test-PlantedFunction 'the host failure never applied' 'Get-FastLlmSignInEffectiveResult' "if ([string]`$HostRecord.phase -cne 'failed') { return `$Result }" 'return $Result' $lineFinder
+Test-PlantedFunction 'the time of the start dropped from the failure line' 'Get-FastLlmSignInEffectiveResult' 'time = [string]$Result.time;' "time = '';" $lineFinder
+Test-PlantedFunction 'the refusal shown as a bare failure code instead of the existing refusal text' 'Get-FastLlmSignInResultText' 'return (Get-FastLlmSavedServingFailureText -Code $code)' "return 'Start at sign-in failed: ' + `$code + `$when + '.'" $lineFinder
+Test-PlantedFunction 'any host failure code shown as typed (a non-plain code let through)' 'Read-FastLlmSignInHostRecord' "[string]`$document.failureCode -cmatch '^[a-z][a-z0-9-]{0,59}`$'" '$true' $lineFinder
+Test-PlantedFunction 'the host record read without its request id' 'Read-FastLlmSignInHostRecord' 'requestId = [string]$document.requestId;' "requestId = '';" $lineFinder
+Test-PlantedFunction 'the request id never read back from the result' 'Read-FastLlmSignInResult' '$requestId = [string]$document.requestId' "`$requestId = ''" $lineFinder
+Test-PlantedFunction 'the launch not recording the request id' 'Invoke-FastLlmSignInLaunch' ' -RequestId $startedRequestId' '' $launchFinder
+Test-PlantedFunction 'the request id recorded for every value' 'Write-FastLlmSignInResult' "-cmatch '^[0-9a-f]{32}`$') { `$document.requestId = `$RequestId }" "-cmatch '.*') { `$document.requestId = `$RequestId }" $launchFinder
+
 # command line: show, on, off
 $root = New-SwitchInstall
 Write-ReadyRecord $root

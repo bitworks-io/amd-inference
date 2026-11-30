@@ -93,6 +93,16 @@ $bgAtt.observation|Add-Member -NotePropertyName uiHealthChecked -NotePropertyVal
 $bgAtt.observation|Add-Member -NotePropertyName servingHealthy -NotePropertyValue $true
 [void](Expect '34 attached and health checked stays running-background' @{Background=$bgAtt} 'running-background' 'success' '' 'stop')
 [void](Expect '35 attached, health not yet checked is not offered Attach' @{Background=(New-AttachBg $false $true $true $true $true $false)} 'not-running' 'neutral' '' 'start')
+# Needs attention keeps its headline, tone and reason, and offers Attach exactly when the attach-ready rule holds (the rows 6 with an attention note, and occupied while idle).
+$c=Expect '35a attention note + attach-ready' @{Background=(New-AttachBg $false $true $true $true $false $true)} 'needs-attention' 'caution' 'attention' 'attach'
+Check ($c.headline -ceq 'Needs attention' -and $null -eq $c.steps -and $c.stepsText -ceq '') '35a headline stays Needs attention, no steps'
+$c=Expect '35b attention note, request mismatch (not attach-ready)' @{Background=(New-AttachBg $true $true $true $false $false $true)} 'needs-attention' 'caution' 'attention' 'start'
+Check ($c.headline -ceq 'Needs attention') '35b headline'
+$c=Expect '35c attention note, nothing attachable' @{Background=(New-AttachBg $false $false $false $true $false $true 'ready' $true)} 'needs-attention' 'caution' 'attention' 'start'
+$c=Expect '35d occupied while idle + attach-ready' @{Background=(New-AttachBg $false $true $true $true $false $false 'ready' $false)} 'needs-attention' 'caution' 'occupied' 'attach'
+Check ($c.headline -ceq 'Needs attention') '35d headline stays Needs attention'
+$c=Expect '35e occupied while idle, nothing attachable' @{Background=(New-AttachBg $false $false $false $true $false $false 'starting' $false)} 'needs-attention' 'caution' 'occupied' 'start'
+$c=Expect '35f attention note, attached (not attach-ready)' @{Background=(New-AttachBg $false $true $true $true $true $true)} 'needs-attention' 'caution' 'attention' 'start'
 # RunReady is what the window really computes: Test-FastLlmUiServingReady over the run status and the background observation (an ACTIVE background run
 # whose status says ready is ready, attached or not). The #110 rows above left it false; the lab canary .2 card showed Running with Stop greyed and no Attach.
 function Get-RealRunReady($Bg,[string]$StatusPhase){ return [bool](Test-FastLlmUiServingReady -Status ([pscustomobject]@{active=$true;phase=$StatusPhase}) -ForegroundChildActive $false -BackgroundObservation $Bg.observation) }
@@ -110,8 +120,8 @@ $snapAtt2=Snap @{Background=$bgAtt2;RunReady=(Get-RealRunReady $bgAtt2 'ready')}
 $c=Get-FastLlmUiCardState -Snapshot $snapAtt2
 Check ($c.state -ceq 'running-background' -and $c.mainAction -ceq 'stop' -and [bool](Get-FastLlmUiControlStates -Snapshot $snapAtt2).stop) '37 attached, health checked, RunReady true: Running in background with Stop, and the Stop control is enabled'
 
-# Parity: over background snapshots the card offers Attach only when the Attach control is enabled, and (without an attention note, which the card shows first) whenever it is.
-$parityRows=0;$parityAttach=0;$parityExcused=0
+# Parity: over background snapshots the card's main action is Attach exactly when the Attach control is enabled. Nothing is excused: a Needs-attention card offers Attach too.
+$parityRows=0;$parityAttach=0;$parityAttachAttention=0;$parityCombos=@{}
 foreach($pending in $false,$true){foreach($att in $false,$true){foreach($ver in $false,$true){foreach($match in $true,$false){foreach($attached in $false,$true){foreach($attn in $false,$true){foreach($obsPhase in 'ready','loading','starting'){foreach($obsActive in $true,$false){foreach($statusPhase in 'ready','loading'){
     if(-not $pending -and -not $match){continue}
     $pbg=New-AttachBg $pending $att $ver $match $attached $attn $obsPhase $obsActive
@@ -121,12 +131,12 @@ foreach($pending in $false,$true){foreach($att in $false,$true){foreach($ver in 
     $ctl=[bool](Get-FastLlmUiControlStates -Snapshot $snap).backgroundAttach
     $why="pending=$pending attachable=$att verified=$ver match=$match attached=$attached attention=$attn phase=$obsPhase active=$obsActive status=$statusPhase runReady=$prr card=$($card.state)/$($card.mainAction) control=$ctl"
     $parityRows++
-    if($card.mainAction -ceq 'attach'){$parityAttach++;Check $ctl "parity: the card offers Attach only when the control is enabled ($why)"}
-    # A Needs-attention row (an attention note, an occupied run that is not active) is shown before Attach (lead ruling); only there may an enabled control go unoffered.
-    if($ctl -and $card.state -ceq 'needs-attention'){$parityExcused++}
-    if($ctl -and -not $attn -and $card.state -cne 'needs-attention'){Check ($card.mainAction -ceq 'attach') "parity: an enabled Attach control is offered on the card ($why)"}
+    $parityCombos["attention=$attn attachable=$([bool]($att -or $ver)) requestMatches=$match attached=$attached active=$obsActive"]=$true
+    if($card.mainAction -ceq 'attach'){$parityAttach++;if($card.state -ceq 'needs-attention'){$parityAttachAttention++}}
+    Check (($card.mainAction -ceq 'attach') -eq $ctl) "parity: the card's main action is Attach exactly when the Attach control is enabled ($why)"
 }}}}}}}}}
-Check ($parityRows -ge 500 -and $parityAttach -gt 0) "the parity matrix ran ($parityRows rows, $parityAttach with Attach, $parityExcused enabled-but-Needs-attention)"
+Check ($parityRows -ge 500 -and $parityAttach -gt 0 -and $parityAttachAttention -gt 0) "the parity matrix ran ($parityRows rows, $parityAttach with Attach, $parityAttachAttention of them on a Needs-attention card)"
+Check ($parityCombos.Count -eq 32) "the parity matrix covers attention x attachable x requestMatches x attached x active, all 32 combinations ($($parityCombos.Count) seen)"
 Check ((Get-RealRunReady (New-AttachBg $true $true $true $true $false $false 'ready' $true) 'ready') -and -not (Get-RealRunReady (New-AttachBg $true $true $true $true $false $false 'ready' $false) 'ready')) 'the parity matrix covers RunReady true and false (the real computation varies with the observation)'
 # The helper's two expressions are copies of the control-state ones.
 $uiStateAst=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'src/FastLlm.UiState.ps1'),[ref]$null,[ref]$null)
@@ -163,6 +173,24 @@ $canary2Snap=Snap @{Background=$bgC2m;RunReady=(Get-RealRunReady $bgC2m 'ready')
 $canary2Probe={$x=Get-CardMutant -Snapshot $canary2Snap;$x.state -ceq 'background-found' -and $x.mainAction -ceq 'attach'}
 Check (Test-CardMutant 'elseif ($Snapshot.RunReady -and -not $attachReady) {' 'elseif ($Snapshot.RunReady -and -not $attachReady) {' $canary2Probe) 'control: an unchanged card copy passes the canary .2 probe through the mutation path'
 Check (-not (Test-CardMutant 'elseif ($Snapshot.RunReady -and -not $attachReady) {' 'elseif ($Snapshot.RunReady) {' $canary2Probe)) 'mutation: the old row 7 (serving wins over attach-ready) fails the canary .2 probe'
+# Attach on the Needs-attention rows: each probe is the exact case above; each mutant must fail its probe.
+$attnReadySnap=Snap @{Background=(New-AttachBg $false $true $true $true $false $true)}
+$attnMismatchSnap=Snap @{Background=(New-AttachBg $true $true $true $false $false $true)}
+$occReadySnap=Snap @{Background=(New-AttachBg $false $true $true $true $false $false 'ready' $false)}
+$occIdleSnap=Snap @{Background=(New-AttachBg $false $false $false $true $false $false 'starting' $false)}
+$attnReadyProbe={$x=Get-CardMutant -Snapshot $attnReadySnap;$x.state -ceq 'needs-attention' -and $x.reason -ceq 'attention' -and $x.mainAction -ceq 'attach'}
+$attnMismatchProbe={$x=Get-CardMutant -Snapshot $attnMismatchSnap;$x.state -ceq 'needs-attention' -and $x.reason -ceq 'attention' -and $x.mainAction -ceq 'start'}
+$occReadyProbe={$x=Get-CardMutant -Snapshot $occReadySnap;$x.state -ceq 'needs-attention' -and $x.reason -ceq 'occupied' -and $x.mainAction -ceq 'attach'}
+$occIdleProbe={$x=Get-CardMutant -Snapshot $occIdleSnap;$x.state -ceq 'needs-attention' -and $x.reason -ceq 'occupied' -and $x.mainAction -ceq 'start'}
+$attnLine="`$reason = 'attention'`n        if (`$attachReady) { `$action = 'attach' }"
+$occLine="`$reason = 'occupied'`n        if (`$attachReady) { `$action = 'attach' }"
+foreach($probe in $attnReadyProbe,$attnMismatchProbe){Check (Test-CardMutant $attnLine $attnLine $probe) 'control: an unchanged card copy passes the attention-row probes through the mutation path'}
+foreach($probe in $occReadyProbe,$occIdleProbe){Check (Test-CardMutant $occLine $occLine $probe) 'control: an unchanged card copy passes the occupied-row probes through the mutation path'}
+Check (-not (Test-CardMutant $attnLine "`$reason = 'attention'" $attnReadyProbe)) 'mutation: the old attention row (no Attach) fails the attach-ready probe'
+Check (-not (Test-CardMutant $occLine "`$reason = 'occupied'" $occReadyProbe)) 'mutation: the old occupied row (no Attach) fails the attach-ready probe'
+Check (-not (Test-CardMutant $attnLine "`$reason = 'attention'`n        `$action = 'attach'" $attnMismatchProbe)) 'mutation: Attach on an attention note without the attach-ready rule fails the request-mismatch probe'
+Check (-not (Test-CardMutant $occLine "`$reason = 'occupied'`n        `$action = 'attach'" $occIdleProbe)) 'mutation: Attach on an occupied card without the attach-ready rule fails the nothing-attachable probe'
+Check (-not (Test-CardMutant $attnLine "`$reason = 'attention'`n        if (`$attachable) { `$action = 'attach' }" $attnMismatchProbe)) 'mutation: Attach on the observation flag alone (not the attach-ready rule) fails the request-mismatch probe'
 
 # Every state's headline.
 $headlines=@{'not-running'='Not running';'starting'='Starting';'running'='Running';'running-background'='Running in background';'background-found'='Background run found'

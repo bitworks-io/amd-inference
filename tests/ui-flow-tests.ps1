@@ -613,6 +613,49 @@ Check (@(Get-FastLlmUiChooserRows -Rows $detailRows -ExperimentalComponents 'on'
 Check ((Get-FastLlmUiChooserNotice -Shown @() -ExperimentalComponents 'on' -Variant '') -ceq 'This card was not identified, so no setup can be offered for it. Nothing was changed.') 'an unidentified card is explained'
 Check ((Get-FastLlmUiChooserNotice -Shown @() -ExperimentalComponents 'off' -Variant 'rx-9999') -ceq 'No other setup is available for this card.') 'no setup for the card is explained'
 Check ((Get-FastLlmUiChooserNotice -Shown $offRows -ExperimentalComponents 'on' -Variant $xtxVariant) -ceq 'Experimental community components is on, but no experimental setup is listed for this card.' -and (Get-FastLlmUiChooserNotice -Shown $onFlipped -ExperimentalComponents 'on' -Variant $xtxVariant) -ceq '' -and (Get-FastLlmUiChooserNotice -Shown $offRows -ExperimentalComponents 'off' -Variant $xtxVariant) -ceq '') 'the switch on without any experimental row is said so; otherwise there is no notice'
+# Remote Desktop: the unidentified-card notice gets one more sentence there, and only there (the function stays pure; the caller passes the detection).
+$notIdentified = 'This card was not identified, so no setup can be offered for it. Nothing was changed.'
+$remoteSentence = 'You are using Remote Desktop, where Windows can hide the graphics card from FastLLM. Open FastLLM on the PC itself to choose a setup.'
+function Get-NoticeProblems([scriptblock] $Notice) {
+    $bad = New-Object System.Collections.ArrayList
+    if ((& $Notice -Shown @() -ExperimentalComponents 'on' -Variant '' -RemoteSession) -cne ($notIdentified + ' ' + $remoteSentence)) { [void]$bad.Add('blank variant + remote is the old text and the new sentence') }
+    if ((& $Notice -Shown @() -ExperimentalComponents 'on' -Variant '   ' -RemoteSession) -cne ($notIdentified + ' ' + $remoteSentence)) { [void]$bad.Add('a whitespace variant + remote is the same') }
+    if ((& $Notice -Shown @() -ExperimentalComponents 'on' -Variant '') -cne $notIdentified) { [void]$bad.Add('blank variant, not remote, is exactly the old text') }
+    if ((& $Notice -Shown @() -ExperimentalComponents 'on' -Variant '' -RemoteSession:$false) -cne $notIdentified) { [void]$bad.Add('blank variant, -RemoteSession:$false, is exactly the old text') }
+    if ((& $Notice -Shown @() -ExperimentalComponents 'off' -Variant 'rx-9999' -RemoteSession) -cne 'No other setup is available for this card.') { [void]$bad.Add('a variant + remote keeps the no-setup text') }
+    if ((& $Notice -Shown $offRows -ExperimentalComponents 'on' -Variant $xtxVariant -RemoteSession) -cne 'Experimental community components is on, but no experimental setup is listed for this card.') { [void]$bad.Add('a variant + remote keeps the experimental text') }
+    if ((& $Notice -Shown $offRows -ExperimentalComponents 'off' -Variant $xtxVariant -RemoteSession) -cne '') { [void]$bad.Add('a variant with rows + remote has no notice') }
+    return ,@($bad.ToArray())
+}
+$noticeText = ${function:Get-FastLlmUiChooserNotice}.ToString()
+$noticeProblems = Get-NoticeProblems ${function:Get-FastLlmUiChooserNotice}
+Check ($noticeProblems.Count -eq 0) ('the chooser notice in and out of a Remote Desktop session: ' + ($noticeProblems -join ' | '))
+Check (([regex]::Matches($noticeText, [regex]::Escape($remoteSentence))).Count -eq 1) 'the Remote Desktop sentence is in exactly one place of the notice function'
+function Test-NoticeMutant([string] $From, [string] $To) {
+    if (-not $noticeText.Contains($From)) { throw "FAIL: mutation anchor missing in the chooser notice: $From" }
+    return (Get-NoticeProblems ([scriptblock]::Create($noticeText.Replace($From, $To)))).Count
+}
+Check ((Test-NoticeMutant 'if ($RemoteSession) {' 'if ($RemoteSession) {') -eq 0) 'control: an unchanged copy of the chooser notice has no problems through the mutation path'
+Check ((Test-NoticeMutant 'if ($RemoteSession) {' 'if ($true) {') -gt 0) 'mutation: the Remote Desktop sentence added outside a Remote Desktop session is flagged'
+Check ((Test-NoticeMutant 'if ($RemoteSession) {' 'if ($false) {') -gt 0) 'mutation: the Remote Desktop sentence never added is flagged'
+Check ((Test-NoticeMutant 'Open FastLLM on the PC itself' 'Open FastLLM on that PC itself') -gt 0) 'mutation: a changed Remote Desktop sentence is flagged'
+Check ((Test-NoticeMutant "`$notice = `$notice + ' ' + `$remoteSentence" "`$notice = `$remoteSentence + ' ' + `$notice") -gt 0) 'mutation: the sentence before the old text is flagged'
+Check ((Test-NoticeMutant "if (`$ExperimentalComponents -ceq 'on' -and" "if (`$RemoteSession) { `$parts.Add(`$remoteSentence) }; if (`$ExperimentalComponents -ceq 'on' -and") -gt 0) 'mutation: the sentence added for an identified card is flagged'
+# The detection: a bool, false where Windows Forms is not loaded, and it never throws.
+$remoteText = ${function:Test-FastLlmUiRemoteSession}.ToString()
+$remoteNow = Test-FastLlmUiRemoteSession
+Check ($remoteNow -is [bool]) 'the Remote Desktop detection answers one bool'
+$formsLoaded = [bool]('System.Windows.Forms.SystemInformation' -as [type])
+if (-not $formsLoaded) {
+    Check ($remoteNow -ceq $false) 'the Remote Desktop detection is false where Windows Forms is not available'
+    Check ([bool]([scriptblock]::Create($remoteText.Replace('if ($null -eq $type) { return $false }', 'if ($null -eq $type) { return $true }'))).Invoke()[0] -ceq $true) 'mutation: the detection answering true without Windows Forms is flagged'
+}
+else { Write-Host 'SKIP: Windows Forms is loaded here; the without-Windows-Forms checks of the Remote Desktop detection run where it is not' }
+$neverThrows = [scriptblock]::Create($remoteText.Replace("'System.Windows.Forms.SystemInformation'", "'System.Object'"))
+Check ((& $neverThrows) -ceq $false) 'control: a failing read in the Remote Desktop detection answers false, not an error'
+$threwNoCatch = $false
+try { $null = & ([scriptblock]::Create($remoteText.Replace("'System.Windows.Forms.SystemInformation'", "'System.Object'").Replace('catch { return $false }', 'finally { }'))) } catch { $threwNoCatch = $true }
+Check $threwNoCatch 'mutation: the detection without its catch throws on a failing read (the catch is what keeps it from throwing)'
 
 # ---- the experimental switch is mirrored to the install folder the children are given ----
 $mirrorSource = Join-Path $chooserRoot 'launch'
@@ -806,8 +849,11 @@ Test-FluentTwin 'the chooser is filtered to the identified card, says what is mi
     if(-not $fn){return $false}
     return ($fn.Contains('$variant = [string] $script:identifiedVariant') -and -not $fn.Contains('pendingPlan') -and
         $fn.Contains('Get-FastLlmUiChooserRows -Rows @($Rows) -ExperimentalComponents $switchValue -Variant $variant') -and
-        $fn.Contains('Get-FastLlmUiChooserNotice -Shown $shown -ExperimentalComponents $switchValue -Variant $variant'))
+        $fn.Contains('Get-FastLlmUiChooserNotice -Shown $shown -ExperimentalComponents $switchValue -Variant $variant -RemoteSession:(Test-FastLlmUiRemoteSession))'))
 } ([ordered]@{
+    'the Remote Desktop detection is dropped' = { param($t) $t.Replace(' -RemoteSession:(Test-FastLlmUiRemoteSession))',')') }
+    'the Remote Desktop detection is forced on' = { param($t) $t.Replace('-RemoteSession:(Test-FastLlmUiRemoteSession)','-RemoteSession:$true') }
+    'the Remote Desktop detection is forced off' = { param($t) $t.Replace('-RemoteSession:(Test-FastLlmUiRemoteSession)','-RemoteSession:$false') }
     'the rows are not filtered by card' = { param($t) $t.Replace('-ExperimentalComponents $switchValue -Variant $variant)','-ExperimentalComponents $switchValue)') }
     'the notice is dropped' = { param($t) $t.Replace('Get-FastLlmUiChooserNotice -Shown','Get-Date -Shown') }
     'the card is read from the flow plan' = { param($t) $t.Replace('$variant = [string] $script:identifiedVariant','$variant = [string] (Get-FastLlmUiIdentifiedVariant -Plan $script:flow.pendingPlan)') }

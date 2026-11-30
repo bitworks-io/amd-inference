@@ -31,7 +31,7 @@ function Get-PagesBoxTable {
         @{ Id = 'experimental';   Site = '|$experimentalBox.Add_CheckedChanged';        Caption = 'Experimental community components';  Buttons = 'YesNo';     Icon = 'Warning';     Default = 'Button2' },
         @{ Id = 'license-setting'; Site = 'ShowLicenseSettingConfirm|$link.Add_LinkClicked'; Caption = 'Open license page';            Buttons = 'OK';       Icon = 'Warning';     Default = 'Button1'
            Link = $true; FluentFn = 'Show-FastLlmUiFluentLicenseSettingConfirm'; ErrorKey = 'LicenseLinkError'; ErrorText = 'Unable to open the license page. Check your default browser. Nothing was changed.' },
-        @{ Id = 'newkey-ask';     Site = 'NewUiApiKey|';                                Caption = 'Create a new key';                    Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button1'; D2 = $true },
+        @{ Id = 'newkey-ask';     Site = 'NewUiApiKey|';                                Caption = 'Create a new key';                    Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' },
         @{ Id = 'newkey-done';    Site = 'NewUiApiKey|';                                Caption = 'Create a new key';                    Buttons = 'OK';       Icon = 'Information'; Default = 'Button1' },
         @{ Id = 'remove-component'; Site = 'RemoveComponentFromWindow|';                Caption = 'Remove component';                    Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' },
         @{ Id = 'remove-model';   Site = 'RemoveModelFromWindow|';                      Caption = 'Remove model';                        Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' },
@@ -42,12 +42,12 @@ function Get-PagesBoxTable {
            Link = $true; FluentFn = 'Show-FastLlmUiFluentComponentConsent'; ErrorKey = 'ComponentLinkError'; ErrorText = 'Unable to open the license page. Check your default browser. Nothing was downloaded.' },
         @{ Id = 'update';         Site = 'InvokeUiUpdate|';                             Caption = 'Update FastLLM';                      Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' },
         @{ Id = 'reinstall';      Site = 'InvokeUiReinstall|';                          Caption = 'Reinstall previous version';          Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' },
-        @{ Id = 'close';          Site = '|$form.Add_FormClosing';                      Caption = 'Close FastLLM';                       Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button1'; D2 = $true }
+        @{ Id = 'close';          Site = '|$form.Add_FormClosing';                      Caption = 'Close FastLLM';                       Buttons = 'YesNo';     Icon = 'Question';    Default = 'Button2' }
     )
 }
 
-# What Enter, Escape and the close box do for a box kind and default (the plan's box key table, copied by hand). Escape '' means the box stays open; XEnabled false means
-# the close box is refused. Focus is the id of the button that holds the first focus (the Enter target).
+# What Enter, Escape and the close box do for a box kind and default (the plan's box key table, copied by hand). Escape '' means the box stays open (no box kind has that now:
+# a YesNo box answers No on Escape); XEnabled false means the close box is refused. Focus is the id of the button that holds the first focus (the Enter target).
 function Get-PagesBoxExpect([string]$Buttons, [string]$Default) {
     if ($Buttons -ceq 'OK') { return @{ Enter = 'OK'; Escape = 'OK'; XEnabled = $true; X = 'OK'; Focus = 'OK' } }
     if ($Buttons -ceq 'OKCancel') {
@@ -55,7 +55,7 @@ function Get-PagesBoxExpect([string]$Buttons, [string]$Default) {
         return @{ Enter = $enter; Escape = 'Cancel'; XEnabled = $true; X = 'Cancel'; Focus = $enter }
     }
     $yn = 'Yes'; if ($Default -ceq 'Button2') { $yn = 'No' }
-    return @{ Enter = $yn; Escape = ''; XEnabled = $false; X = ''; Focus = $yn }
+    return @{ Enter = $yn; Escape = 'No'; XEnabled = $false; X = ''; Focus = $yn }
 }
 
 # Every classic ShowUiMessageBox call of a file: the site, the caption, the buttons, the icon and the default button, as the call writes them.
@@ -198,12 +198,17 @@ function Invoke-PagesBoxTablePins([string]$UiPath) {
             Check-BoxPin $ok "P41 pin: row $($row.Id) the key plan gives the table's Enter, Escape and close box" "plan enter='$($plan['enter'])' escape='$($plan['escape'])' close='$($plan['close'])' closeEnabled=$($plan['closeEnabled']) / table enter='$($exp.Enter)' escape='$($exp.Escape)' close='$($exp.X)' closeEnabled=$($exp.XEnabled)"
         }
     }
-    # D2 parity (the lead's ruling): Enter answers Yes for Create a new key and Close FastLLM until the wording PR changes it in both windows
-    foreach ($id in 'newkey-ask', 'close') {
-        $row = @($table | Where-Object { $_.Id -ceq $id })[0]
+    # No is the default and the Escape answer of every Yes/No box (the owner's ruling; D2 parity, which kept Yes for Create a new key and Close FastLLM, is retired)
+    foreach ($row in @($table | Where-Object { $_.Buttons -ceq 'YesNo' })) {
         $exp = Get-PagesBoxExpect $row.Buttons $row.Default
-        Check-BoxPin ([string]$exp.Enter -ceq 'Yes' -and [string]$row.Default -ceq 'Button1') "P41 pin: D2 parity, Enter is Yes for $id (the classic call has no default argument)" "enter='$($exp.Enter)' default=$($row.Default)"
+        Check-BoxPin ([string]$exp.Enter -ceq 'No' -and [string]$exp.Escape -ceq 'No' -and [string]$row.Default -ceq 'Button2') "P41 pin: Enter and Escape answer No for the Yes/No box $($row.Id) (its classic call passes Button2)" "enter='$($exp.Enter)' escape='$($exp.Escape)' default=$($row.Default)"
     }
+    $ynRows = @($table | Where-Object { $_.Buttons -ceq 'YesNo' })
+    Check-BoxPin ($ynRows.Count -eq 8) 'P41 pin: the table holds all eight Yes/No boxes' "rows=$($ynRows.Count)"
+    # mutation: the table's hand copy of the two changed rows with the old Button1 default is flagged by the same check
+    $oldRow = @{ Id = 'close'; Buttons = 'YesNo'; Default = 'Button1' }
+    $oldExp = Get-PagesBoxExpect $oldRow.Buttons $oldRow.Default
+    Check-BoxPin (-not ([string]$oldExp.Enter -ceq 'No' -and [string]$oldExp.Escape -ceq 'No' -and [string]$oldRow.Default -ceq 'Button2')) 'P41 mutation check: a Yes/No row with the old Button1 default is flagged' ''
     # the two forms' key targets, from the fluent dialog file: side result Enter and Escape are Close; driver guidance has no Enter target and Escape is Close
     $dlgPath = Join-Path $root 'src/FastLlm.UiFluentDialogs.ps1'
     $dlgAst = [System.Management.Automation.Language.Parser]::ParseFile($dlgPath, [ref]$null, [ref]$null)
@@ -1504,6 +1509,17 @@ function Invoke-P4a-CardAttachReady {
         Check ([string]$els.StatusHeadline.Text -ceq 'Background run found') 'P4a a pending start with its Ready identity observed shows the Background run found headline' "headline='$($els.StatusHeadline.Text)'"
         Check ($els.AttachButton.Visibility -eq [System.Windows.Visibility]::Visible -and $els.AttachButton.IsEnabled) 'P4a Home Attach is visible and enabled' "visibility=$($els.AttachButton.Visibility) enabled=$($els.AttachButton.IsEnabled)"
         Check ($els.StopButton.Visibility -eq [System.Windows.Visibility]::Collapsed -and $els.StartSplit.Visibility -eq [System.Windows.Visibility]::Collapsed) 'P4a Stop and Start are not the main action' "stop=$($els.StopButton.Visibility) start=$($els.StartSplit.Visibility)"
+        # An attention note on a ready, attachable background run: the headline stays Needs attention and Home still offers Attach (the card and the control agree)
+        $bgAttn = Get-UiBackgroundFixture -Name 'ready-attachable'
+        $bgAttn.attention = 'x'
+        $script:shellSnap = New-ShellSnap @{ Background = $bgAttn }
+        $attachRule = [bool](Get-FastLlmUiControlStates -Snapshot $script:shellSnap).backgroundAttach
+        $adapter.Enabled = $attachRule
+        Invoke-FastLlmUiFluentTick
+        Invoke-Pump 50
+        Check $attachRule 'P4a the Attach control rule is enabled for an attention note on a ready, attachable background run' "attachRule=$attachRule"
+        Check ([string]$els.StatusHeadline.Text -ceq 'Needs attention') 'P4a an attention note keeps the Needs attention headline' "headline='$($els.StatusHeadline.Text)'"
+        Check ($els.AttachButton.Visibility -eq [System.Windows.Visibility]::Visible -and $els.AttachButton.IsEnabled -and $els.StopButton.Visibility -eq [System.Windows.Visibility]::Collapsed -and $els.StartSplit.Visibility -eq [System.Windows.Visibility]::Collapsed) 'P4a Home Attach is visible and enabled on the Needs attention card' "attach=$($els.AttachButton.Visibility) enabled=$($els.AttachButton.IsEnabled) stop=$($els.StopButton.Visibility) start=$($els.StartSplit.Visibility)"
         # A different request id is not ours: the card stays Starting with Stop and no Attach
         $bg2 = Get-UiBackgroundFixture -Name 'ready-attachable'
         $bg2.pendingRequestId = 'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4'
@@ -3554,7 +3570,7 @@ function Invoke-P30-Save {
     $rec = Get-SettingsRec $d 0
     Check ([bool]$rec['Found'] -and (ConvertTo-ModelsPlainBoxText ([string]$rec['Text'])) -ceq $wantRun -and [string]$script:statusLabel.Text -ceq $wantRun -and (Test-SettingsRecClean $d)) 'P30 while a run is active the Save button shows the Information box with the saved note' ("want='$wantRun' status='$($script:statusLabel.Text)' " + (Get-SettingsRecDetail $d))
     Check ([bool]$rec['Found'] -and [long]$rec['Owner'] -eq $hwnd.ToInt64()) 'P30 the Information box is owned by the WPF window handle' "owner=$($rec['Owner']) expected=$($hwnd.ToInt64())"
-    Check ((Get-SettingsLogText) -ceq 'serving,allow,refresh' -and [int]$script:setFx.serverPort -eq 9001) 'P30 the Save button runs the same sequence (no key action: the box agrees with the saved key)' "log=$(Get-SettingsLogText)"
+    Check ((Get-SettingsLogText) -ceq 'serving,refresh' -and [int]$script:setFx.serverPort -eq 9001) 'P30 the Save button runs the same sequence (no key action: the box agrees with the saved key)' "log=$(Get-SettingsLogText)"
 
     # D. A refused key decision: "not set" and untouched. Nothing is written, the page and its edits stay, the key row is marked, the Warning box has the key-free text.
     $null = Open-SettingsPage @{ apiKeyUndetermined = $true }
@@ -3614,7 +3630,7 @@ function Invoke-P30-Save {
     $d = @{}
     $timer = Start-SettingsDialogs @(@{ Kind = 'box'; Caption = 'Create a new key'; Id = 6; Fallback = 7 }, @{ Kind = 'box'; Caption = 'Create a new key'; Id = 2; Fallback = 2 }, (New-SettingsWatch)) $d
     try { $r = @(Invoke-FastLlmUiFluentSettingsSave); Invoke-Pump 100 } finally { $timer.Stop() }
-    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'apikey:on,apikey:rotate,apikey:on,serving,allow,refresh' -and (Test-SettingsRecClean $d) -and $d['recs'].Count -eq 2) 'P30 with Yes: the key on is retried after exactly one rotate, then the serving write, the switch write and the refresh' ("log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $d))
+    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'apikey:on,apikey:rotate,apikey:on,refresh' -and (Test-SettingsRecClean $d) -and $d['recs'].Count -eq 2) 'P30 with Yes: the key on is retried after exactly one rotate, then the refresh (the serving values and the switch are unchanged, so an untouched Save writes neither)' ("log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $d))
 
     # F. "Not set", ticked, then Save writes the key on; a SECOND Save on the same visit is not refused (the reload cleared apiKeyUndetermined).
     $null = Open-SettingsPage @{ apiKeyUndetermined = $true }
@@ -3628,14 +3644,14 @@ function Invoke-P30-Save {
     $d = @{}
     $timer = Start-SettingsDialogs @((New-SettingsWatch)) $d
     try { $r = @(Invoke-FastLlmUiFluentSettingsSave); Invoke-Pump 100 } finally { $timer.Stop() }
-    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'apikey:on,serving,allow,refresh' -and (Test-SettingsRecClean $d)) 'P30 "not set", ticked (two Toggles), then Save writes the key on and the settings' ("log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $d))
+    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'apikey:on,refresh' -and (Test-SettingsRecClean $d)) 'P30 "not set", ticked (two Toggles), then Save writes the key on and the settings' ("log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $d))
     Check ((-not [bool]$st['Current'].apiKeyUndetermined) -and -not [bool]$els.SettingsKeyBox.IsThreeState -and $els.SettingsKeyBox.IsChecked -eq $true) 'P30 the reload after Save re-derives the key box: known (on), no third state' "undetermined=$($st['Current'].apiKeyUndetermined) threeState=$($els.SettingsKeyBox.IsThreeState) checked=$($els.SettingsKeyBox.IsChecked)"
     $script:setLog.Clear()
     $els.SettingsPortBox.Text = '9002'; $null = Send-ModelsKey $els.SettingsPortBox ([System.Windows.Input.Key]::Return)
     $d = @{}
     $timer = Start-SettingsDialogs @((New-SettingsWatch)) $d
     try { $r = @(Invoke-FastLlmUiFluentSettingsSave); Invoke-Pump 100 } finally { $timer.Stop() }
-    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,allow,refresh' -and (Test-SettingsRecClean $d)) 'P30 a second Save on the same visit is not refused: no key action, no Warning box' ("log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $d))
+    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,refresh' -and (Test-SettingsRecClean $d)) 'P30 a second Save on the same visit is not refused: no key action, no Warning box' ("log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $d))
 
     # G. A throw after the writes (the refresh) goes to ShowFailure, shows no Warning box, and the save still counts: Dirty is false and Save returns true.
     $null = Open-SettingsPage @{}
@@ -3684,7 +3700,7 @@ function Invoke-P31-Leave {
     $d = Invoke-SettingsLeave 'Save' @{}
     $st = Get-SettingsState
     $rec = Get-SettingsRec $d 0
-    Check ((Get-FastLlmUiFluentCurrentPage) -ceq 'Home' -and $els.NavHome.IsSelected -and $els.NavSettingsList.SelectedIndex -eq -1 -and (Get-SettingsLogText) -ceq 'serving,allow,refresh' -and [int]$script:setFx.serverPort -eq 9001 -and [string]$script:setFx.thinking -ceq 'off' -and (Test-SettingsRecClean $d)) 'P31 Save in the prompt: the typed (uncommitted) port and the thinking edit are saved and the page is left for Home' ((Get-SettingsPaneDetail) + ' ' + (Get-SettingsRecDetail $d))
+    Check ((Get-FastLlmUiFluentCurrentPage) -ceq 'Home' -and $els.NavHome.IsSelected -and $els.NavSettingsList.SelectedIndex -eq -1 -and (Get-SettingsLogText) -ceq 'serving,refresh' -and [int]$script:setFx.serverPort -eq 9001 -and [string]$script:setFx.thinking -ceq 'off' -and (Test-SettingsRecClean $d)) 'P31 Save in the prompt: the typed (uncommitted) port and the thinking edit are saved and the page is left for Home' ((Get-SettingsPaneDetail) + ' ' + (Get-SettingsRecDetail $d))
     Check ([bool]$rec['Found'] -and [string]$rec['Buttons'] -ceq "Cancel|Don't save|Save" -and [bool]$rec['SaveEnabled'] -and [string]$rec['Body'] -ceq [string]$s.SavePrompt) 'P31 the prompt has Save, Dont save and Cancel, Save enabled, and the body is the SavePrompt text with no reason line' (Get-SettingsRecDetail $d)
     Check ([bool]$rec['Found'] -and [string]$rec['AcceptText'] -ceq 'Cancel' -and [string]$rec['CancelText'] -ceq 'Cancel' -and [string]$rec['ActiveText'] -ceq 'Cancel') 'P31 the prompt: Enter (AcceptButton), Escape (CancelButton) and the first focus are all Cancel (lead ruling)' (Get-SettingsRecDetail $d)
     Check ([bool]$rec['Found'] -and [long]$rec['Owner'] -eq $hwnd.ToInt64() -and -not [bool]$rec['WpfEnabledDuring']) 'P31 the prompt is owned by the WPF window handle and the window is disabled while it is up' "owner=$($rec['Owner']) expected=$($hwnd.ToInt64()) wpfEnabled=$($rec['WpfEnabledDuring'])"
@@ -3748,7 +3764,7 @@ function Invoke-P32-Close {
         $d = @{}
         $timer = Start-SettingsDialogs @(@{ Kind = 'prompt'; Action = 'Save' }, (New-SettingsWatch)) $d
         try { $win.Close(); Invoke-Pump 150 } finally { $timer.Stop() }
-        Check ($script:setCloseLog.Count -eq 1 -and (Get-SettingsLogText) -ceq 'serving,allow,refresh' -and [int]$script:setFx.serverPort -eq 9003 -and (Test-SettingsRecClean $d)) 'P32 dirty, X, Save: the settings are saved, then the guards run once' ("guards=$($script:setCloseLog.Count) " + (Get-SettingsRecDetail $d) + " log=$(Get-SettingsLogText)")
+        Check ($script:setCloseLog.Count -eq 1 -and (Get-SettingsLogText) -ceq 'serving,refresh' -and [int]$script:setFx.serverPort -eq 9003 -and (Test-SettingsRecClean $d)) 'P32 dirty, X, Save: the settings are saved, then the guards run once' ("guards=$($script:setCloseLog.Count) " + (Get-SettingsRecDetail $d) + " log=$(Get-SettingsLogText)")
         # Save refused on close: no guard runs, the window stays
         $null = Open-SettingsPage @{ apiKeyUndetermined = $true }
         $st = Get-SettingsState
@@ -4135,7 +4151,7 @@ function Invoke-P38-SettingsAdditions {
     Check ($els.SettingsEmbeddingPortSame.Visibility -eq $hidden -and [string]$els.SettingsEmbeddingPortSame.Text -ceq '' -and [int]$st['Held'].embeddingPort -eq 9100) 'P38 changing the embeddings port clears the message' "visibility=$($els.SettingsEmbeddingPortSame.Visibility) text='$($els.SettingsEmbeddingPortSame.Text)' held=$($st['Held'].embeddingPort)"
     Invoke-P38SaveWithDialogs
     $r = @($script:p38Save.R)
-    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,allow,refresh' -and (Get-P38Bound) -ceq 'EmbeddingPort,Embeddings' -and [string]$script:setLastNew['Embeddings'] -ceq 'on' -and [int]$script:setLastNew['EmbeddingPort'] -eq 9100 -and (Test-SettingsRecClean $script:p38Save.D)) 'P38 after the change the same Save goes through and passes exactly -Embeddings on and -EmbeddingPort 9100' ("bound=$(Get-P38Bound) log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $script:p38Save.D))
+    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,refresh' -and (Get-P38Bound) -ceq 'EmbeddingPort,Embeddings' -and [string]$script:setLastNew['Embeddings'] -ceq 'on' -and [int]$script:setLastNew['EmbeddingPort'] -eq 9100 -and (Test-SettingsRecClean $script:p38Save.D)) 'P38 after the change the same Save goes through and passes exactly -Embeddings on and -EmbeddingPort 9100' ("bound=$(Get-P38Bound) log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $script:p38Save.D))
     # the server port moved onto the embeddings port shows the message too; unticking hides it; with Embeddings off equal ports are not refused
     $null = Open-SettingsPage @{ embAvail = $true }
     $st = Get-SettingsState
@@ -4149,7 +4165,7 @@ function Invoke-P38-SettingsAdditions {
     Check ($els.SettingsEmbeddingPortSame.Visibility -eq $hidden -and $els.SettingsEmbeddingPortGroup.Visibility -eq $hidden) 'P38 unticking Embeddings hides the message with the port row' "visibility=$($els.SettingsEmbeddingPortSame.Visibility)"
     Invoke-P38SaveWithDialogs
     $r = @($script:p38Save.R)
-    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,allow,refresh' -and [int]$script:setFx.serverPort -eq 8081 -and (Get-P38Bound) -ceq '') 'P38 with Embeddings off, equal ports are not refused (the guard is only for Embeddings on) and no addition is passed' ("bound=$(Get-P38Bound) log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $script:p38Save.D))
+    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,refresh' -and [int]$script:setFx.serverPort -eq 8081 -and (Get-P38Bound) -ceq '') 'P38 with Embeddings off, equal ports are not refused (the guard is only for Embeddings on) and no addition is passed' ("bound=$(Get-P38Bound) log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $script:p38Save.D))
 
     # D. Long: disabled with its reason unless it is measured or already saved.
     $null = Open-SettingsPage @{ longMeasured = $false; contextProfile = 'default' }
@@ -4157,6 +4173,7 @@ function Invoke-P38-SettingsAdditions {
     $why = $els.SettingsContextProfileWhy
     Check (-not [bool]$els.SettingsContextProfileBox.Items[1].IsEnabled -and [bool]$els.SettingsContextProfileBox.Items[0].IsEnabled -and [int]$els.SettingsContextProfileBox.SelectedIndex -eq 0 -and $why.Visibility -eq $shown -and $why.IsVisible -and [string]$why.Text -ceq [string]$s.LongNotMeasured) 'P38 Long not measured and saved Default: the Long item is disabled, Default is selected and the reason line shows the LongNotMeasured text' "long=$($els.SettingsContextProfileBox.Items[1].IsEnabled) default=$($els.SettingsContextProfileBox.Items[0].IsEnabled) selected=$($els.SettingsContextProfileBox.SelectedIndex) why=$($why.Visibility) text='$($why.Text)'"
     Check ([System.Windows.Automation.AutomationProperties]::GetLiveSetting($why) -eq [System.Windows.Automation.AutomationLiveSetting]::Polite -and [string][System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsContextProfileBox) -ceq [string]$s.LongNotMeasured -and [string]$els.SettingsContextProfileHelp.Text -ceq [string]$s.ContextProfileHelp) 'P38 the reason is a polite live region and the help text of the box; the ordinary help line stays' "live=$([System.Windows.Automation.AutomationProperties]::GetLiveSetting($why)) help='$([System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsContextProfileBox))'"
+    Check ($els.SettingsRequestsWhy.Visibility -eq $hidden -and [string]$els.SettingsRequestsWhy.Text -ceq '' -and [string][System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsRequestsBox) -ceq '') 'P38 with only Long not measured the Requests at once line is collapsed and empty (its box has no help text)' "reqWhy=$($els.SettingsRequestsWhy.Visibility) text='$($els.SettingsRequestsWhy.Text)'"
     $null = Open-SettingsPage @{ longAt = @(2); contextProfile = 'long' }
     $st = Get-SettingsState
     Check ([bool]$els.SettingsContextProfileBox.Items[1].IsEnabled -and [int]$els.SettingsContextProfileBox.SelectedIndex -eq 1 -and $els.SettingsContextProfileWhy.Visibility -eq $hidden -and [string]$st['Held'].contextProfile -ceq 'long' -and -not [bool]$st['Dirty']) 'P38 Long not measured but already saved: the Long item is enabled and selected, no reason line, and the page is clean' "long=$($els.SettingsContextProfileBox.Items[1].IsEnabled) selected=$($els.SettingsContextProfileBox.SelectedIndex) why=$($els.SettingsContextProfileWhy.Visibility) held=$($st['Held'].contextProfile)"
@@ -4235,7 +4252,7 @@ function Invoke-P38-SettingsAdditions {
     Invoke-Pump 50
     Invoke-P38SaveWithDialogs
     $r = @($script:p38Save.R)
-    Check ($r.Count -eq 1 -and $r[0] -is [bool] -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,allow,refresh' -and (Test-SettingsRecClean $script:p38Save.D)) 'P38 Save with all four rows changed returns one bool (true) and keeps classic order' ("count=$($r.Count) log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $script:p38Save.D))
+    Check ($r.Count -eq 1 -and $r[0] -is [bool] -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,refresh' -and (Test-SettingsRecClean $script:p38Save.D)) 'P38 Save with all four rows changed returns one bool (true) and keeps classic order' ("count=$($r.Count) log=$(Get-SettingsLogText) " + (Get-SettingsRecDetail $script:p38Save.D))
     Check ((Get-P38Bound) -ceq 'EmbeddingPort,Embeddings,KvContextProfile,KvSlots' -and [string]$script:setLastNew['KvContextProfile'] -ceq 'long' -and [int]$script:setLastNew['KvSlots'] -eq 2 -and [string]$script:setLastNew['Embeddings'] -ceq 'on' -and [int]$script:setLastNew['EmbeddingPort'] -eq 9100) 'P38 Save passes the four changed parameters with their held values: -KvContextProfile long, -KvSlots 2, -Embeddings on, -EmbeddingPort 9100' "bound=$(Get-P38Bound)"
     Check ((-not [bool]$st['Dirty']) -and [string]$script:setFx.contextProfile -ceq 'long' -and [int]$script:setFx.slots -eq 2 -and [string]$script:setFx.embeddings -ceq 'on' -and [int]$script:setFx.embeddingPort -eq 9100 -and [int]$els.SettingsRequestsBox.SelectedIndex -eq 1 -and [int]$els.SettingsContextProfileBox.SelectedIndex -eq 1) 'P38 after that Save the page is clean and shows the saved values (the reload reads them back)' "dirty=$($st['Dirty']) fixture=$($script:setFx.contextProfile)/$($script:setFx.slots)/$($script:setFx.embeddings)/$($script:setFx.embeddingPort)"
     $singles = @(
@@ -4254,7 +4271,7 @@ function Invoke-P38-SettingsAdditions {
         Invoke-Pump 50
         Invoke-P38SaveWithDialogs
         $r = @($script:p38Save.R)
-        Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,allow,refresh' -and (Get-P38Bound) -ceq $case.Want) "P38 Save with $($case.Name) passes exactly [$($case.Want)] of the four additions" "bound=$(Get-P38Bound) log=$(Get-SettingsLogText)"
+        Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,refresh' -and (Get-P38Bound) -ceq $case.Want) "P38 Save with $($case.Name) passes exactly [$($case.Want)] of the four additions" "bound=$(Get-P38Bound) log=$(Get-SettingsLogText)"
         if ($case.Want -ceq '') {
             Check ([string]$script:setFx.contextProfile -ceq $fixtureBefore.contextProfile -and [int]$script:setFx.slots -eq $fixtureBefore.slots -and [string]$script:setFx.embeddings -ceq $fixtureBefore.embeddings -and [int]$script:setFx.embeddingPort -eq $fixtureBefore.embeddingPort) "P38 Save with $($case.Name) leaves the four stored additions as they were" "fixture=$($script:setFx.contextProfile)/$($script:setFx.slots)/$($script:setFx.embeddings)/$($script:setFx.embeddingPort)"
         }
@@ -4285,7 +4302,7 @@ function Invoke-P38-SettingsAdditions {
         finally { $timer.Stop(); $script:child = $null }
         $rec = Get-SettingsRec $d 0
         Check ([bool]$rec['Found'] -and (ConvertTo-ModelsPlainBoxText ([string]$rec['Text'])) -ceq $case.Note -and [string]$script:statusLabel.Text -ceq $case.Note -and (Test-SettingsRecClean $d)) "P38 while a run is active a changed $($case.Name) shows the saved note in the Information box and the status line" ("want='$($case.Note)' status='$($script:statusLabel.Text)' " + (Get-SettingsRecDetail $d))
-        Check ((Get-SettingsLogText) -ceq 'serving,allow,refresh') "P38 the Save button for a changed $($case.Name) writes once, in classic order" "log=$(Get-SettingsLogText)"
+        Check ((Get-SettingsLogText) -ceq 'serving,refresh') "P38 the Save button for a changed $($case.Name) writes once, in classic order" "log=$(Get-SettingsLogText)"
     }
     Check ([string]$script:setFx.embeddingPort -ceq '9100' -and [string]$script:setFx.embeddings -ceq 'on') 'P38 the last run-active Save stored the embeddings port 9100 (the fixture holds what was passed)' "fixture=$($script:setFx.embeddings)/$($script:setFx.embeddingPort)"
 
@@ -4297,7 +4314,7 @@ function Invoke-P38-SettingsAdditions {
     Invoke-Pump 30
     Invoke-P38SaveWithDialogs
     $r = @($script:p38Save.R)
-    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,allow,refresh' -and -not $script:setLastNew.ContainsKey('KvSlots') -and (Get-P38Bound) -ceq '' -and [int]$script:setFx.slots -eq 2) 'P38 an unrelated Save does not pass -KvSlots, so slots=2 is kept' "bound=$(Get-P38Bound) slots=$($script:setFx.slots) log=$(Get-SettingsLogText)"
+    Check ($r.Count -eq 1 -and $r[0] -and (Get-SettingsLogText) -ceq 'serving,refresh' -and -not $script:setLastNew.ContainsKey('KvSlots') -and (Get-P38Bound) -ceq '' -and [int]$script:setFx.slots -eq 2) 'P38 an unrelated Save does not pass -KvSlots, so slots=2 is kept' "bound=$(Get-P38Bound) slots=$($script:setFx.slots) log=$(Get-SettingsLogText)"
     Check ([int]$els.SettingsRequestsBox.SelectedIndex -eq 1 -and -not [bool]$st['Dirty']) 'P38 after the unrelated Save the page still shows 2 and is clean' "selected=$($els.SettingsRequestsBox.SelectedIndex) dirty=$($st['Dirty'])"
     $null = Open-SettingsPage @{ contextProfile = 'long'; slots = 2; embeddings = 'on'; embeddingPort = 9100; embAvail = $false; longMeasured = $false }
     $st = Get-SettingsState
@@ -4336,7 +4353,7 @@ function Invoke-P38-SettingsAdditions {
     $callsBefore = [int]$script:setProbeCalls['long']
     $els.SettingsRequestsBox.SelectedIndex = 0
     Invoke-Pump 50
-    Check ($els.SettingsContextProfileWhy.Visibility -eq $shown -and [string]$els.SettingsContextProfileWhy.Text -ceq [string]$s.LongNotMeasured -and -not [bool]$two.Items[1].IsEnabled -and [int]$script:setProbeCalls['long'] -eq $callsBefore + 1) 'P38 I1 changing Requests at once back to 1 asks the probe again; the line stays only because the 2 item is still disabled (2 is not measured for Long), and Save is no longer refused' "why=$($els.SettingsContextProfileWhy.Visibility) text='$($els.SettingsContextProfileWhy.Text)' calls=$($script:setProbeCalls['long']) want=$($callsBefore + 1)"
+    Check ($els.SettingsRequestsWhy.Visibility -eq $shown -and [string]$els.SettingsRequestsWhy.Text -ceq [string]$s.LongNotMeasured -and $els.SettingsContextProfileWhy.Visibility -ne $shown -and -not [bool]$two.Items[1].IsEnabled -and [int]$script:setProbeCalls['long'] -eq $callsBefore + 1) 'P38 I1 changing Requests at once back to 1 asks the probe again; the Requests line shows LongNotMeasured because the 2 item is still disabled (2 is not measured for Long), the Context profile line is gone, and Save is no longer refused' "why=$($els.SettingsContextProfileWhy.Visibility) text='$($els.SettingsContextProfileWhy.Text)' requestsWhy=$($els.SettingsRequestsWhy.Visibility) requestsText='$($els.SettingsRequestsWhy.Text)' calls=$($script:setProbeCalls['long']) want=$($callsBefore + 1)"
     Invoke-P38SaveWithDialogs
     $r = @($script:p38Save.R)
     Check ($r.Count -eq 1 -and $r[0] -is [bool] -and $r[0] -and (Get-P38Bound) -ceq 'KvContextProfile' -and [string]$script:setLastNew['KvContextProfile'] -ceq 'long' -and -not $script:setLastNew.ContainsKey('KvSlots') -and (Test-SettingsRecClean $script:p38Save.D)) 'P38 I1 back at 1, Save writes -KvContextProfile long and no -KvSlots (the slots are the saved ones)' "count=$($r.Count) value=$(if ($r.Count -gt 0) { $r[0] } else { 'none' }) bound='$(Get-P38Bound)' want='KvContextProfile' log=$(Get-SettingsLogText)"
@@ -4360,8 +4377,9 @@ function Invoke-P38-SettingsAdditions {
     # that is not measured for the held profile (no write, edits kept, focus on the requests box); the probe is asked again when the profile changes.
     $null = Open-SettingsPage @{ longMeasured = $true; twoMeasured = $false; contextProfile = 'default'; slots = 1 }
     $st = Get-SettingsState
-    Check ((-not [bool]$two.Items[1].IsEnabled) -and [bool]$two.Items[0].IsEnabled -and $els.SettingsContextProfileWhy.Visibility -eq $shown -and [string]$els.SettingsContextProfileWhy.Text -ceq [string]$s.LongNotMeasured -and [bool]$els.SettingsContextProfileBox.Items[1].IsEnabled -and (@($script:setProbeAsked) -contains 'default:2')) 'P38 J1 2 not measured for Default: the 2 item is disabled with the LongNotMeasured reason, Long (measured) stays enabled, and the probe was asked for default at 2' "two=$($two.Items[1].IsEnabled) why=$($els.SettingsContextProfileWhy.Visibility) asked=$(@($script:setProbeAsked) -join ',')"
+    Check ((-not [bool]$two.Items[1].IsEnabled) -and [bool]$two.Items[0].IsEnabled -and $els.SettingsRequestsWhy.Visibility -eq $shown -and $els.SettingsRequestsWhy.IsVisible -and [string]$els.SettingsRequestsWhy.Text -ceq [string]$s.LongNotMeasured -and [bool]$els.SettingsContextProfileBox.Items[1].IsEnabled -and (@($script:setProbeAsked) -contains 'default:2')) 'P38 J1 2 not measured for Default: the 2 item is disabled with the LongNotMeasured reason under the Requests row, Long (measured) stays enabled, and the probe was asked for default at 2' "two=$($two.Items[1].IsEnabled) why=$($els.SettingsRequestsWhy.Visibility) asked=$(@($script:setProbeAsked) -join ',')"
     Check ([string][System.Windows.Automation.AutomationProperties]::GetHelpText($two) -ceq [string]$s.LongNotMeasured) 'P38 J1 the requests box reads the reason as its help text' "help=$([System.Windows.Automation.AutomationProperties]::GetHelpText($two))"
+    Check ($els.SettingsContextProfileWhy.Visibility -eq $hidden -and [string]$els.SettingsContextProfileWhy.Text -ceq '' -and [string][System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsContextProfileBox) -ceq '' -and [System.Windows.Automation.AutomationProperties]::GetLiveSetting($els.SettingsRequestsWhy) -eq [System.Windows.Automation.AutomationLiveSetting]::Polite) 'P38 J1 with only 2 not measured the Context profile line is collapsed and empty (its box has no help text), and the Requests reason is a polite live region' "ctxWhy=$($els.SettingsContextProfileWhy.Visibility) text='$($els.SettingsContextProfileWhy.Text)'"
     $two.SelectedIndex = 1
     Invoke-Pump 50
     Check ([int]$st['Held'].slots -eq 2 -and [bool]$st['Dirty']) 'P38 J1 a held 2 (set past the disabled item) makes the page dirty' "held=$($st['Held'].slots) dirty=$($st['Dirty'])"
@@ -4379,7 +4397,7 @@ function Invoke-P38-SettingsAdditions {
     Invoke-Pump 50
     Invoke-P38SaveWithDialogs
     $r = @($script:p38Save.R)
-    Check ($r.Count -eq 1 -and $r[0] -is [bool] -and $r[0] -and -not $script:setLastNew.ContainsKey('KvSlots')) 'P38 J2 back at 1 (nothing else changed) Save goes through and passes no -KvSlots' "count=$($r.Count) bound=$(Get-P38Bound)"
+    Check ($r.Count -eq 1 -and $r[0] -is [bool] -and $r[0] -and $null -eq $script:setLastNew) 'P38 J2 back at 1 (nothing else changed) Save goes through and writes nothing (no serving write, so no -KvSlots)' "count=$($r.Count) bound=$(Get-P38Bound)"
     # the probe is asked again for the held profile when the profile changes (2 measured for Long only)
     $null = Open-SettingsPage @{ longAt = @(1, 2); twoMeasured = $false; contextProfile = 'default'; slots = 1 }
     $st = Get-SettingsState
@@ -4420,6 +4438,7 @@ function Invoke-P38-SettingsAdditions {
     $st = Get-SettingsState
     $why = $els.SettingsContextProfileWhy
     Check ((-not [bool]$els.SettingsContextProfileBox.Items[1].IsEnabled) -and (-not [bool]$two.Items[1].IsEnabled) -and $why.Visibility -eq $shown -and [string]$why.Text -ceq [string]$s.NeedsCatalogContext) 'P38 K1 Context 4096 (and not measured): Long and 2 are disabled and the reason line says NeedsCatalogContext, not LongNotMeasured' "long=$($els.SettingsContextProfileBox.Items[1].IsEnabled) two=$($two.Items[1].IsEnabled) text='$($why.Text)'"
+    Check ($els.SettingsRequestsWhy.Visibility -eq $shown -and $els.SettingsRequestsWhy.IsVisible -and [string]$els.SettingsRequestsWhy.Text -ceq [string]$s.NeedsCatalogContext -and [string][System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsRequestsBox) -ceq [string]$s.NeedsCatalogContext -and [string][System.Windows.Automation.AutomationProperties]::GetHelpText($els.SettingsContextProfileBox) -ceq [string]$s.NeedsCatalogContext) 'P38 K1 Context 4096: BOTH reason lines (Context profile and Requests at once) show NeedsCatalogContext, each box has it as its help text' "reqWhy=$($els.SettingsRequestsWhy.Visibility) text='$($els.SettingsRequestsWhy.Text)'"
     $null = Open-SettingsPage @{ context = 4096; longMeasured = $true; twoMeasured = $true; contextProfile = 'default'; slots = 1 }
     $st = Get-SettingsState
     Check ((-not [bool]$els.SettingsContextProfileBox.Items[1].IsEnabled) -and (-not [bool]$two.Items[1].IsEnabled) -and [string]$why.Text -ceq [string]$s.NeedsCatalogContext) 'P38 K1 Context 4096 with both measured: still disabled for the context' "long=$($els.SettingsContextProfileBox.Items[1].IsEnabled) two=$($two.Items[1].IsEnabled)"
@@ -4454,14 +4473,16 @@ function Invoke-P38-SettingsAdditions {
     # embeddings port box's help text while it shows.
     $null = Open-SettingsPage @{ embAvail = $true; longMeasured = $true; twoMeasured = $false; contextProfile = 'default'; slots = 1 }
     $st = Get-SettingsState
-    $whyLive = $els.SettingsContextProfileWhy
+    $whyLive = $els.SettingsRequestsWhy
+    $ctxLive = $els.SettingsContextProfileWhy
+    $ctxBase = Get-LiveCount $ctxLive
     $base = Get-LiveCount $whyLive
-    Check ([string]$whyLive.Text -ceq [string]$s.LongNotMeasured -and $base -ge 1) 'P38 L1 opening with 2 unmeasured announced the reason line' "count=$base text='$($whyLive.Text)'"
+    Check ([string]$whyLive.Text -ceq [string]$s.LongNotMeasured -and $base -ge 1 -and (Get-LiveCount $ctxLive) -eq $ctxBase) 'P38 L1 opening with only 2 unmeasured announced the Requests reason line (and not the Context profile line)' "count=$base ctxCount=$(Get-LiveCount $ctxLive) text='$($whyLive.Text)'"
     $els.SettingsThinkingBox.SelectedIndex = 1
     Invoke-Pump 30
     $els.SettingsIdleBox.SelectedIndex = 1
     Invoke-Pump 30
-    Check ((Get-LiveCount $whyLive) -eq $base) 'P38 L1 unrelated edits re-run the view but do not announce the unchanged reason again' "count=$(Get-LiveCount $whyLive) base=$base"
+    Check ((Get-LiveCount $whyLive) -eq $base -and (Get-LiveCount $ctxLive) -eq $ctxBase) 'P38 L1 unrelated edits re-run the view but do not announce the unchanged reason again' "count=$(Get-LiveCount $whyLive) base=$base"
     $els.SettingsContextProfileBox.SelectedIndex = 1
     Invoke-Pump 50
     $els.SettingsContextProfileBox.SelectedIndex = 0
@@ -4472,7 +4493,7 @@ function Invoke-P38-SettingsAdditions {
     $countCtx = Get-LiveCount $whyLive
     $els.SettingsThinkingBox.SelectedIndex = 1
     Invoke-Pump 30
-    Check ([string]$whyLive.Text -ceq [string]$s.NeedsCatalogContext -and (Get-LiveCount $whyLive) -eq $countCtx) 'P38 L1 the context reason shows and is not announced again by an unrelated edit' "count=$(Get-LiveCount $whyLive) was=$countCtx"
+    Check ([string]$whyLive.Text -ceq [string]$s.NeedsCatalogContext -and [string]$ctxLive.Text -ceq [string]$s.NeedsCatalogContext -and (Get-LiveCount $whyLive) -eq $countCtx) 'P38 L1 the context reason shows and is not announced again by an unrelated edit' "count=$(Get-LiveCount $whyLive) was=$countCtx"
     $null = Open-SettingsPage @{ embAvail = $true; longMeasured = $true; twoMeasured = $true; contextProfile = 'default'; slots = 1 }
     $st = Get-SettingsState
     $same = $els.SettingsEmbeddingPortSame

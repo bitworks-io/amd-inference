@@ -16,10 +16,12 @@ function Check([bool]$Condition,[string]$Message){if(-not $Condition){throw "FAI
 $work=Join-Path ([IO.Path]::GetTempPath()) ('ui-fluent-settings-additions-'+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 $script:installPath=$work
+$script:settingsRoot=$work   # the window sets both to its install root
 $noBom=New-Object Text.UTF8Encoding($false)
 $pageText=[IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.UiFluentSettings.ps1'))
 
-# The statements of the page's Save that build the serving write: $values, $savedThinking, $savedIdle, $extra and its four tests, and the one write.
+# The statements of the page's Save that build the writes: $values, $savedThinking, $savedIdle, $extra and its four tests, the write decision ($writes), the serving write and
+# the allow-switch write (each under its own decision), and the $after the saved note is built from.
 function Get-PageSaveSnippet([string]$Text){
     $ast=[System.Management.Automation.Language.Parser]::ParseInput($Text,[ref]$null,[ref]$null)
     $fns=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Invoke-FastLlmUiFluentSettingsSave'},$true))
@@ -27,16 +29,17 @@ function Get-PageSaveSnippet([string]$Text){
     $try=@($fns[0].Body.EndBlock.Statements|Where-Object{$_ -is [System.Management.Automation.Language.TryStatementAst]})
     if($try.Count -lt 1){return $null}
     $parts=New-Object System.Collections.ArrayList
-    $assigned=@('$values','$savedThinking','$savedIdle','$extra')
+    $assigned=@('$values','$savedThinking','$savedIdle','$extra','$writes','$after')
     foreach($st in @($try[0].Body.Statements)){
         $keep=$false
         if($st -is [System.Management.Automation.Language.AssignmentStatementAst] -and ($assigned -ccontains $st.Left.Extent.Text -or $st.Left.Extent.Text.StartsWith('$extra['))){$keep=$true}
         elseif($st -is [System.Management.Automation.Language.IfStatementAst] -and $st.Extent.Text.Contains('$extra[')){$keep=$true}
+        elseif($st -is [System.Management.Automation.Language.IfStatementAst] -and $st.Extent.Text.StartsWith('if([bool]$writes.')){$keep=$true}
         elseif($st -is [System.Management.Automation.Language.PipelineAst] -and $st.Extent.Text.StartsWith('Set-FastLlmServingSettings ')){$keep=$true}
         if($keep){[void]$parts.Add($st.Extent.Text)}
     }
-    # Nine statements on the real page; a planted mutant may drop one of the four (a bare $extra[...]= assignment stands in for its if), so at least eight.
-    if($parts.Count -lt 8){return $null}
+    # Twelve statements on the real page; a planted mutant may drop one of the four (a bare $extra[...]= assignment stands in for its if), so at least eleven.
+    if($parts.Count -lt 11){return $null}
     return ($parts -join "`n")
 }
 $realSnippet=Get-PageSaveSnippet $pageText
@@ -54,12 +57,18 @@ function Invoke-PageSave([string]$Snippet,$Change){
     $st=@{ Saved=$savedHeld; Held=$held }
     if($null -ne $Change){ & $Change $held }
     $path=Join-Path $script:installPath 'settings.json'
+    # An old, fixed time stamp: a rewrite (even with the same bytes) moves it.
+    [IO.File]::SetLastWriteTimeUtc($path,[DateTime]::SpecifyKind([DateTime]'2020-01-02T03:04:05',[DateTimeKind]::Utc))
     $before=[IO.File]::ReadAllBytes($path)
+    $timeBefore=[IO.File]::GetLastWriteTimeUtc($path)
+    $namesBefore=@(Get-ChildItem -LiteralPath $script:installPath -Force|ForEach-Object{$_.Name}|Where-Object{$_ -notlike 'snippet-*'}|Sort-Object) -join '|'
     $file=Join-Path $script:installPath ('snippet-'+[Guid]::NewGuid().ToString('N')+'.ps1')
-    [IO.File]::WriteAllText($file,$Snippet,$noBom)
+    [IO.File]::WriteAllText($file,("`$savedApiKey='off'`n"+$Snippet),$noBom)
     . $file
     Remove-Item -LiteralPath $file -Force
-    return [pscustomobject]@{ Before=$before; After=([IO.File]::ReadAllBytes($path)) }
+    $namesAfter=@(Get-ChildItem -LiteralPath $script:installPath -Force|ForEach-Object{$_.Name}|Where-Object{$_ -notlike 'snippet-*'}|Sort-Object) -join '|'
+    $afterValue=$null; if(Test-Path variable:after){$afterValue=$after}
+    return [pscustomobject]@{ Before=$before; After=([IO.File]::ReadAllBytes($path)); TimeBefore=$timeBefore; TimeAfter=([IO.File]::GetLastWriteTimeUtc($path)); NamesBefore=$namesBefore; NamesAfter=$namesAfter; Current=$current; AfterValues=$afterValue }
 }
 function Get-Prop($Object,[string]$Name){ $p=$Object.PSObject.Properties[$Name]; if($null -eq $p){return $null}; return $p.Value }
 function ConvertFrom-Bytes([byte[]]$Bytes){ return (ConvertFrom-Json ($noBom.GetString($Bytes))) }
@@ -97,6 +106,11 @@ function Get-ByteFindings([string]$Text){
         Write-Fixture $path $fixtures[$name]
         $r=Invoke-PageSave $snippet $null
         if([Convert]::ToBase64String($r.Before) -cne [Convert]::ToBase64String($r.After)){[void]$f.Add("untouched Save rewrote the file for: $name")}
+        # Not even the same bytes again: the time stamp is as it was and no file appeared (a temporary file, a second settings file).
+        if($r.TimeAfter -ne $r.TimeBefore){[void]$f.Add("untouched Save wrote settings.json (new time stamp, same bytes) for: $name")}
+        if($r.NamesAfter -cne $r.NamesBefore){[void]$f.Add("untouched Save added or removed a file for: $name ($($r.NamesBefore) -> $($r.NamesAfter))")}
+        # The status note is the same as today's: the saved note of the unchanged values (running or not).
+        if([string](Get-FastLlmUiSettingsSavedNote -RunActive $true -Before $r.Current -After $r.AfterValues) -cne 'Settings saved.' -or [string](Get-FastLlmUiSettingsSavedNote -RunActive $false -Before $r.Current -After $r.AfterValues) -cne 'Settings saved.'){[void]$f.Add("untouched Save does not give the 'Settings saved.' note for: $name")}
     }
     # Only one row toggled: that one key is written and nothing else moves (the file as an object, key by key).
     foreach($tog in $toggles.Keys){
@@ -115,6 +129,49 @@ function Get-ByteFindings([string]$Text){
             }
         }
     }
+    # A changed value writes (the time stamp moves), carries the new value, keeps every other key, and the saved note names the change while a run is active.
+    $changes=[ordered]@{
+        serverPort=@{ Change={param($h) $h.port=9191}; Expect='9191'; Note='The new port applies at the next start.' }
+        thinking=@{ Change={param($h) $h.thinkingIndex=1}; Expect='off'; Note='The new thinking setting applies at the next start.' }
+        chatPage=@{ Change={param($h) $h.chatPage=$true}; Expect='on'; Note='The new chat page setting applies at the next start.' }
+        idleStopMinutes=@{ Change={param($h) $h.idleIndex=2}; Expect='30'; Note='The new idle stop setting applies at the next start.' }
+        allowSwitch=@{ Change={param($h) $h.allowSwitch=$true}; Expect='True'; Note='The new switching setting applies at the next start.' }
+    }
+    foreach($key in $changes.Keys){
+        Write-Fixture $path $fixtures['an unknown key beside all four']
+        $r=Invoke-PageSave $snippet $changes[$key].Change
+        if($r.TimeAfter -eq $r.TimeBefore){[void]$f.Add("a changed $key did not write settings.json")}
+        $before=ConvertFrom-Bytes $r.Before
+        $after=ConvertFrom-Bytes $r.After
+        if([string](Get-Prop $after $key) -cne $changes[$key].Expect){[void]$f.Add("a changed $key was not written with its new value (got '$([string](Get-Prop $after $key))')")}
+        foreach($p in @($before.PSObject.Properties)){
+            if($p.Name -ceq $key){continue}
+            $ap=$after.PSObject.Properties[$p.Name]
+            if($null -eq $ap -or ($ap.Value|ConvertTo-Json -Compress) -cne ($p.Value|ConvertTo-Json -Compress)){[void]$f.Add("a changed $key altered '$($p.Name)'")}
+        }
+        foreach($p in @($after.PSObject.Properties)){
+            if($p.Name -cne $key -and $p.Name -cne 'vulkanBarMitigation' -and $null -eq $before.PSObject.Properties[$p.Name]){[void]$f.Add("a changed $key added '$($p.Name)'")}
+        }
+        if([string](Get-FastLlmUiSettingsSavedNote -RunActive $true -Before $r.Current -After $r.AfterValues) -cne $changes[$key].Note){[void]$f.Add("a changed $key does not give its saved note")}
+        if([string](Get-FastLlmUiSettingsSavedNote -RunActive $false -Before $r.Current -After $r.AfterValues) -cne 'Settings saved.'){[void]$f.Add("a changed $key (no run) does not give 'Settings saved.'")}
+    }
+    # With no settings.json at all an untouched Save creates nothing.
+    $none=Join-Path $work ('none-'+[Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $none -Force | Out-Null
+    $keepInstall=$script:installPath
+    try{
+        $script:installPath=$none; $script:settingsRoot=$none
+        $current=Get-FastLlmServingSettings -InstallRoot $none
+        $current | Add-Member -NotePropertyName allowSwitch -NotePropertyValue $false -Force
+        $held=ConvertTo-FastLlmUiSettingsHeld -Current $current
+        $st=@{ Saved=(ConvertTo-FastLlmUiSettingsHeld -Current $current); Held=$held }
+        $file=Join-Path $work ('snippet-'+[Guid]::NewGuid().ToString('N')+'.ps1')
+        [IO.File]::WriteAllText($file,("`$savedApiKey='off'`n"+$snippet),$noBom)
+        . $file
+        Remove-Item -LiteralPath $file -Force
+        if(@(Get-ChildItem -LiteralPath $none -Force).Count -ne 0){[void]$f.Add('untouched Save with no settings.json created a file')}
+    }
+    finally{ $script:installPath=$keepInstall; $script:settingsRoot=$keepInstall }
     # The lead's case in full: an invalid saved slots and profile stay, an unknown key stays, and embeddings is written.
     Write-Fixture $path $fixtures['every invalid saved value']
     $r=Invoke-PageSave $snippet $toggles['embeddings'].Change
@@ -166,6 +223,52 @@ try{
     Test-Mutant 'the profile changed-test inverted' $pageText.Replace('[string]$values.contextProfile -cne [string]$st[''Saved''].contextProfile','[string]$values.contextProfile -ceq [string]$st[''Saved''].contextProfile')
     Test-Mutant 'the embeddings key dropped (a toggle is never written)' $pageText.Replace($lines.embeddings,'')
     Test-Mutant 'the slots changed-test comparing the wrong saved field' $pageText.Replace('[int]$values.slots -ne [int]$st[''Saved''].slots','[int]$values.slots -ne [int]$st[''Saved''].embeddingPort')
+    # ---- The write decision itself (pure): which writes Save needs from the values it would write against the saved values. ----
+    $uiStateText=[IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.UiState.ps1'))
+    function Get-WritesFindings([string]$StateText){
+        $f=New-Object System.Collections.ArrayList
+        $ast=[System.Management.Automation.Language.Parser]::ParseInput($StateText,[ref]$null,[ref]$null)
+        $fns=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-FastLlmUiSettingsWrites'},$true))
+        if($fns.Count -ne 1){[void]$f.Add('Get-FastLlmUiSettingsWrites is not defined once');return ,$f.ToArray()}
+        $text=$fns[0].Body.Extent.Text
+        $decide=[scriptblock]::Create($text.Substring(1,$text.Length-2))
+        Write-Fixture (Join-Path $script:installPath 'settings.json') ([ordered]@{})
+        $cur=Get-FastLlmServingSettings -InstallRoot $script:installPath
+        $cur | Add-Member -NotePropertyName allowSwitch -NotePropertyValue $false -Force
+        $saved=ConvertFrom-FastLlmUiSettingsHeld -Held (ConvertTo-FastLlmUiSettingsHeld -Current $cur)
+        $r=@(& $decide -Saved $saved -Held $saved)
+        if($r.Count -ne 1 -or $r[0].serving -isnot [bool] -or $r[0].allowSwitch -isnot [bool]){[void]$f.Add('the write decision does not return one object with two bools')}
+        elseif($r[0].serving -or $r[0].allowSwitch){[void]$f.Add('an untouched Save needs a write')}
+        $edits=[ordered]@{ serverPort=9191; thinking='off'; chatPage='on'; idleStopMinutes=30; contextProfile='long'; slots=2; embeddings='on'; embeddingPort=9100; allowSwitch=$true }
+        foreach($k in $edits.Keys){
+            $held=ConvertFrom-FastLlmUiSettingsHeld -Held (ConvertTo-FastLlmUiSettingsHeld -Current $cur)
+            $held.$k=$edits[$k]
+            $r=@(& $decide -Saved $saved -Held $held)
+            $wantServing=[bool]($k -cne 'allowSwitch'); $wantSwitch=[bool]($k -ceq 'allowSwitch')
+            if($r.Count -ne 1 -or [bool]$r[0].serving -ne $wantServing -or [bool]$r[0].allowSwitch -ne $wantSwitch){[void]$f.Add("a changed $k gives serving=$($r[0].serving) allowSwitch=$($r[0].allowSwitch), expected serving=$wantServing allowSwitch=$wantSwitch")}
+        }
+        return ,$f.ToArray()
+    }
+    $writesReal=Get-WritesFindings $uiStateText
+    foreach($x in $writesReal){Write-Host "FINDING: $x"}
+    Check ($writesReal.Count -eq 0) 'the write decision: an untouched Save needs no write, and each changed value needs exactly its own (the eight serving values the serving write, the switch the switch write)'
+    function Test-WritesMutant([string]$Name,[string]$From,[string]$To){
+        Check ($uiStateText.Contains($From)) "self-check: the write decision anchor for: $Name"
+        $plant=$uiStateText.Replace($From,$To)
+        Check ($plant -cne $uiStateText -and (Get-WritesFindings $plant).Count -ge 1) "mutation check: the write decision test flags $Name"
+    }
+    Test-WritesMutant 'the comparison treating everything as changed (serving)' '$serving = [bool]([int]$Held.serverPort -ne [int]$Saved.serverPort -or' '$serving = [bool]($true -or'
+    Test-WritesMutant 'the comparison treating everything as changed (switch)' '[bool]$Held.allowSwitch -ne [bool]$Saved.allowSwitch' '$true'
+    Test-WritesMutant 'nothing ever needing a serving write' 'serving = $serving;' 'serving = $false;'
+    Test-WritesMutant 'the embeddings port not compared' '[int]$Held.embeddingPort -ne [int]$Saved.embeddingPort' '$false'
+    Test-WritesMutant 'the idle stop not compared' '[int]$Held.idleStopMinutes -ne [int]$Saved.idleStopMinutes' '$false'
+    Test-WritesMutant 'the switch change not noticed' '[bool]$Held.allowSwitch -ne [bool]$Saved.allowSwitch' '$false'
+    # The page's own use of the decision: planted page texts are flagged on bytes and time stamps by the same pass as above.
+    Test-Mutant 'the write decision replaced by "everything changed" (an untouched Save rewrites settings.json)' $pageText.Replace('$writes=Get-FastLlmUiSettingsWrites -Saved (ConvertFrom-FastLlmUiSettingsHeld -Held $st[''Saved'']) -Held $values','$writes=[pscustomobject]@{ serving = $true; allowSwitch = $true }')
+    Test-Mutant 'the serving write always done' $pageText.Replace('if([bool]$writes.serving){','if($true){')
+    Test-Mutant 'the allow-switch write always done' $pageText.Replace('if([bool]$writes.allowSwitch){','if($true){')
+    Test-Mutant 'the serving write never done (a changed value is lost)' $pageText.Replace('if([bool]$writes.serving){','if($false){')
+    Test-Mutant 'the allow-switch write never done (a changed switch is lost)' $pageText.Replace('if([bool]$writes.allowSwitch){','if($false){')
     Write-Host "Settings additions byte-identical tests passed ($($script:count) checks)."
 }
 finally{

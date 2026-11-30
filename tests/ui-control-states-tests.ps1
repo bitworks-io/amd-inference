@@ -400,8 +400,8 @@ $planTable=@(
     @{b='OK';d='Button2';order='OK';enter='OK';escape='OK';close='OK';closeEnabled=$true}
     @{b='OKCancel';d='Button1';order='OK,Cancel';enter='OK';escape='Cancel';close='Cancel';closeEnabled=$true}
     @{b='OKCancel';d='Button2';order='OK,Cancel';enter='Cancel';escape='Cancel';close='Cancel';closeEnabled=$true}
-    @{b='YesNo';d='Button1';order='Yes,No';enter='Yes';escape='';close='';closeEnabled=$false}
-    @{b='YesNo';d='Button2';order='Yes,No';enter='No';escape='';close='';closeEnabled=$false}
+    @{b='YesNo';d='Button1';order='Yes,No';enter='Yes';escape='No';close='';closeEnabled=$false}
+    @{b='YesNo';d='Button2';order='Yes,No';enter='No';escape='No';close='';closeEnabled=$false}
 )
 function Get-KeyPlanProblems([scriptblock]$Plan){
     $bad=New-Object System.Collections.ArrayList
@@ -423,7 +423,7 @@ foreach($row in $planTable){
     Check ($p['escape'] -ceq '' -or @($p['order']|Where-Object{$_ -ceq $p['escape']}).Count -eq 1) "the Escape target of $($row.b)/$($row.d) is one of its buttons or nothing"
     Check ($p['closeEnabled'] -is [bool]) "closeEnabled of $($row.b)/$($row.d) is exactly one bool"
 }
-Check ((Get-FastLlmUiDialogKeyPlan -Buttons 'YesNo' -DefaultButton 'Button1')['escape'] -ceq '' -and -not (Get-FastLlmUiDialogKeyPlan -Buttons 'YesNo')['closeEnabled']) 'a YesNo box has no Escape answer and its close box is disabled'
+Check ((Get-FastLlmUiDialogKeyPlan -Buttons 'YesNo' -DefaultButton 'Button1')['escape'] -ceq 'No' -and (Get-FastLlmUiDialogKeyPlan -Buttons 'YesNo' -DefaultButton 'Button2')['escape'] -ceq 'No' -and (Get-FastLlmUiDialogKeyPlan -Buttons 'YesNo')['escape'] -ceq 'No' -and -not (Get-FastLlmUiDialogKeyPlan -Buttons 'YesNo')['closeEnabled']) 'a YesNo box answers No on Escape whatever its default button, and its close box is disabled'
 Check ((Get-FastLlmUiDialogKeyPlan -Buttons 'OK')['escape'] -ceq 'OK') 'an OK box answers OK on Escape'
 $threw=$false; try{$null=Get-FastLlmUiDialogKeyPlan -Buttons 'YesNoCancel'}catch{$threw=$true}
 Check $threw 'an unsupported button set is refused'
@@ -436,7 +436,8 @@ function Test-KeyPlanMutant([string]$From,[string]$To){
 }
 # CONTROL: an unchanged copy through the same mutation path gives exactly 0 key-plan problems.
 Check ((Test-KeyPlanMutant "closeEnabled=`$false" "closeEnabled=`$false") -eq 0) 'control: an unchanged copy of the key plan has no table problems through the mutation path'
-Check ((Test-KeyPlanMutant "order=[string[]]@('Yes','No'); enter=`$enter; escape=''" "order=[string[]]@('Yes','No'); enter=`$enter; escape='No'") -gt 0) 'mutation: a YesNo box answering No on Escape fails the key-plan table'
+Check ((Test-KeyPlanMutant "order=[string[]]@('Yes','No'); enter=`$enter; escape='No'" "order=[string[]]@('Yes','No'); enter=`$enter; escape=''") -gt 0) 'mutation: a YesNo box whose Escape does nothing fails the key-plan table'
+Check ((Test-KeyPlanMutant "order=[string[]]@('Yes','No'); enter=`$enter; escape='No'" "order=[string[]]@('Yes','No'); enter=`$enter; escape='Yes'") -gt 0) 'mutation: a YesNo box answering Yes on Escape fails the key-plan table'
 Check ((Test-KeyPlanMutant "`$enter='Yes'; if(`$second){`$enter='No'}" "`$enter='Yes'") -gt 0) 'mutation: Button2 on a YesNo box answering Yes on Enter fails the key-plan table'
 Check ((Test-KeyPlanMutant "closeEnabled=`$false" "closeEnabled=`$true") -gt 0) 'mutation: an enabled YesNo close box fails the key-plan table'
 Check ((Test-KeyPlanMutant "`$enter='OK'; if(`$second){`$enter='Cancel'}" "`$enter='OK'") -gt 0) 'mutation: Button2 on an OKCancel box answering OK on Enter fails the key-plan table'

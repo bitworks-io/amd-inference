@@ -83,6 +83,8 @@ $script:FastLlmUiXaml['FastLlm.Settings'] = @'
           <TextBlock x:Name="SettingsRequestsLabel" Margin="0,16,0,4" TextWrapping="Wrap"/>
           <ComboBox x:Name="SettingsRequestsBox" HorizontalAlignment="Left" MinWidth="260" Style="{DynamicResource FastLlm.ComboBoxStyle}"/>
           <TextBlock x:Name="SettingsRequestsHelp" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource FastLlm.TextSecondaryBrush}"/>
+          <TextBlock x:Name="SettingsRequestsWhy" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource FastLlm.TextSecondaryBrush}"
+                     AutomationProperties.LiveSetting="Polite"/>
           <StackPanel x:Name="SettingsEmbeddingsGroup" Visibility="Collapsed">
             <CheckBox x:Name="SettingsEmbeddingsBox" Margin="0,16,0,0" Style="{DynamicResource FastLlm.CheckBoxStyle}"/>
             <TextBlock x:Name="SettingsEmbeddingsHelp" Margin="28,0,0,0" TextWrapping="Wrap" Foreground="{DynamicResource FastLlm.TextSecondaryBrush}"/>
@@ -178,7 +180,7 @@ function Initialize-FastLlmUiFluentSettings {
         'SettingsNewKeyButton', 'SettingsSwitchBox', 'SettingsSwitchHelp', 'SettingsStartingGroup', 'SettingsStartingHeading', 'SettingsSignInToggle', 'SettingsSignInState',
         'SettingsSignInLast', 'SettingsComponentsGroup', 'SettingsComponentsHeading', 'SettingsUpdateToggle', 'SettingsExperimentalToggle', 'SettingsLicenseToggle',
         'SettingsFooter', 'SettingsSaveButton', 'SettingsDiscardButton', 'SettingsContextProfileLabel', 'SettingsContextProfileBox', 'SettingsContextProfileHelp',
-        'SettingsContextProfileWhy', 'SettingsRequestsLabel', 'SettingsRequestsBox', 'SettingsRequestsHelp', 'SettingsEmbeddingsGroup', 'SettingsEmbeddingsBox',
+        'SettingsContextProfileWhy', 'SettingsRequestsLabel', 'SettingsRequestsBox', 'SettingsRequestsHelp', 'SettingsRequestsWhy', 'SettingsEmbeddingsGroup', 'SettingsEmbeddingsBox',
         'SettingsEmbeddingsHelp', 'SettingsEmbeddingPortGroup', 'SettingsEmbeddingPortLabel', 'SettingsEmbeddingPortRow', 'SettingsEmbeddingPortBox',
         'SettingsEmbeddingPortUp', 'SettingsEmbeddingPortDown', 'SettingsEmbeddingPortSame')
     $Els['SettingsTitle'].Text = [string] $s.NavSettings
@@ -280,7 +282,7 @@ function Initialize-FastLlmUiFluentSettings {
         [System.Windows.Controls.ToolTipService]::SetShowOnDisabled($Els[$name], $true)
     }
     $f = $script:FastLlmUiFluent
-    $f['Settings'] = @{ Saved = $null; Held = $null; Current = $null; Dirty = $false; Loading = $false; KeyMarked = $false; PromptOpen = $false; EmbeddingsAvailable = $false; LongMeasured = $false; LongSlots = 1; Settling = $false; TwoMeasured = $false; TwoProfile = ''; ContextSize = 0; WhyText = ''; SameText = '' }
+    $f['Settings'] = @{ Saved = $null; Held = $null; Current = $null; Dirty = $false; Loading = $false; KeyMarked = $false; PromptOpen = $false; EmbeddingsAvailable = $false; LongMeasured = $false; LongSlots = 1; Settling = $false; TwoMeasured = $false; TwoProfile = ''; ContextSize = 0; WhyText = ''; RequestsWhyText = ''; SameText = '' }
     return $Els
 }
 
@@ -353,17 +355,29 @@ function Set-FastLlmUiFluentSettingsAdditionsView {
     else { $e['SettingsEmbeddingsGroup'].Visibility = [System.Windows.Visibility]::Collapsed }
     $e['SettingsContextProfileBox'].Items[1].IsEnabled = [bool] $view['longEnabled']
     $e['SettingsRequestsBox'].Items[1].IsEnabled = [bool] $view['twoEnabled']
+    # Each row's reason comes from its own side: Context profile from the Long reason, Requests at once from the 2 reason. Needs-catalog-context wins over long-not-measured.
+    $catalogHeld = [string] (Get-FastLlmUiFluentSettingsCatalogContextHeld)
     $why = ''
-    if ([string] $view['longReasonCode'] -ceq 'long-not-measured' -or [string] $view['twoReasonCode'] -ceq 'long-not-measured') { $why = [string] $s.LongNotMeasured }
-    if ((Test-FastLlmUiFluentSettingsLongUnmeasuredHeld) -or (Test-FastLlmUiFluentSettingsTwoUnmeasuredHeld)) { $why = [string] $s.LongNotMeasured }
-    if ([string] $view['longReasonCode'] -ceq 'needs-catalog-context' -or [string] $view['twoReasonCode'] -ceq 'needs-catalog-context' -or [string] (Get-FastLlmUiFluentSettingsCatalogContextHeld) -cne '') { $why = [string] $s.NeedsCatalogContext }
+    if ([string] $view['longReasonCode'] -ceq 'long-not-measured') { $why = [string] $s.LongNotMeasured }
+    if (Test-FastLlmUiFluentSettingsLongUnmeasuredHeld) { $why = [string] $s.LongNotMeasured }
+    if ([string] $view['longReasonCode'] -ceq 'needs-catalog-context' -or $catalogHeld -cne '') { $why = [string] $s.NeedsCatalogContext }
+    $twoWhy = ''
+    if ([string] $view['twoReasonCode'] -ceq 'long-not-measured') { $twoWhy = [string] $s.LongNotMeasured }
+    if (Test-FastLlmUiFluentSettingsTwoUnmeasuredHeld) { $twoWhy = [string] $s.LongNotMeasured }
+    if ([string] $view['twoReasonCode'] -ceq 'needs-catalog-context' -or $catalogHeld -cne '') { $twoWhy = [string] $s.NeedsCatalogContext }
     $e['SettingsContextProfileWhy'].Text = $why
     if ($why -ne '') { $e['SettingsContextProfileWhy'].Visibility = [System.Windows.Visibility]::Visible } else { $e['SettingsContextProfileWhy'].Visibility = [System.Windows.Visibility]::Collapsed }
+    $e['SettingsRequestsWhy'].Text = $twoWhy
+    if ($twoWhy -ne '') { $e['SettingsRequestsWhy'].Visibility = [System.Windows.Visibility]::Visible } else { $e['SettingsRequestsWhy'].Visibility = [System.Windows.Visibility]::Collapsed }
     [System.Windows.Automation.AutomationProperties]::SetHelpText($e['SettingsContextProfileBox'], $why)
-    [System.Windows.Automation.AutomationProperties]::SetHelpText($e['SettingsRequestsBox'], $why)
+    [System.Windows.Automation.AutomationProperties]::SetHelpText($e['SettingsRequestsBox'], $twoWhy)
     if (-not [bool] $st['Settling'] -and [string] $st['WhyText'] -cne $why) {
         $st['WhyText'] = $why
         if ($why -cne '') { Send-FastLlmUiFluentLiveRegion -Element $e['SettingsContextProfileWhy'] }
+    }
+    if (-not [bool] $st['Settling'] -and [string] $st['RequestsWhyText'] -cne $twoWhy) {
+        $st['RequestsWhyText'] = $twoWhy
+        if ($twoWhy -cne '') { Send-FastLlmUiFluentLiveRegion -Element $e['SettingsRequestsWhy'] }
     }
     Update-FastLlmUiFluentSettingsEmbeddingPortView
 }
@@ -589,6 +603,7 @@ function Enter-FastLlmUiFluentSettings {
         # announced from it (Settling); the forced long state below shows and announces the real answer.
         $enterState = $script:FastLlmUiFluent['Settings']
         $enterState['WhyText'] = ''
+        $enterState['RequestsWhyText'] = ''
         $enterState['SameText'] = ''
         # What the additions rows may show is read here, once per visit (never on a tick, never on a Save's reload).
         $enterState['EmbeddingsAvailable'] = [bool] (Test-FastLlmUiFluentEmbeddingsAvailable)
@@ -863,8 +878,15 @@ function Invoke-FastLlmUiFluentSettingsSave {
         if([int]$values.slots -ne [int]$st['Saved'].slots){$extra['KvSlots']=[int]$values.slots}
         if([string]$values.embeddings -cne [string]$st['Saved'].embeddings){$extra['Embeddings']=[string]$values.embeddings}
         if([int]$values.embeddingPort -ne [int]$st['Saved'].embeddingPort){$extra['EmbeddingPort']=[int]$values.embeddingPort}
-        Set-FastLlmServingSettings -InstallRoot $script:installPath -ServerPort ([int]$values.serverPort) -Thinking $savedThinking -ChatPage ([string]$values.chatPage) -IdleStopMinutes $savedIdle @extra
-        Set-FastLlmUiAllowSwitch -InstallRoot $script:settingsRoot -Value ([bool]$values.allowSwitch)
+        # A write happens only when something it carries differs from the saved values (an untouched Save writes no file); a changed value still writes the whole
+        # serving call as above.
+        $writes=Get-FastLlmUiSettingsWrites -Saved (ConvertFrom-FastLlmUiSettingsHeld -Held $st['Saved']) -Held $values
+        if([bool]$writes.serving){
+            Set-FastLlmServingSettings -InstallRoot $script:installPath -ServerPort ([int]$values.serverPort) -Thinking $savedThinking -ChatPage ([string]$values.chatPage) -IdleStopMinutes $savedIdle @extra
+        }
+        if([bool]$writes.allowSwitch){
+            Set-FastLlmUiAllowSwitch -InstallRoot $script:settingsRoot -Value ([bool]$values.allowSwitch)
+        }
         $script:uiSettings.allowSwitch=[bool]$values.allowSwitch
         $after=[pscustomobject]@{serverPort=[int]$values.serverPort;thinking=$savedThinking;chatPage=[string]$values.chatPage;idleStopMinutes=$savedIdle;apiKey=[string]$savedApiKey;allowSwitch=[bool]$values.allowSwitch;contextProfile=[string]$values.contextProfile;slots=[int]$values.slots;embeddings=[string]$values.embeddings;embeddingPort=[int]$values.embeddingPort}
         $saved = $true

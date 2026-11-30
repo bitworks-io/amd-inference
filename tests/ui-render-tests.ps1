@@ -914,11 +914,13 @@ function Get-SettingsFixtureView($Fx){
     return (Get-FastLlmUiSettingsAdditionsView -EmbeddingsAvailable ([bool]$Fx.embAvail) -SavedEmbeddings ([string]$eff.embeddings) -LongMeasured ([bool]$Fx.longMeasured) -SavedContextProfile ([string]$eff.contextProfile) -TwoMeasured (Get-SettingsFixtureTwoMeasured $Fx) -SavedSlots ([int]$eff.slots) -ContextSize (Get-SettingsFixtureContextSize $Fx))
 }
 # The reason line a fixture must show: '' (hidden), or NeedsCatalogContext (wins) or LongNotMeasured, from the view's long and 2 reason codes.
-function Get-SettingsExpectedWhy($Fx){
+# Each row shows its own reason (Context profile from the Long side, Requests at once from the 2 side); per row, NeedsCatalogContext wins over LongNotMeasured.
+function Get-SettingsExpectedWhy($Fx, [string]$Row){
     $v=Get-SettingsFixtureView $Fx
     $str=$script:FastLlmUiFluentStrings
-    if([string]$v['longReasonCode'] -ceq 'needs-catalog-context' -or [string]$v['twoReasonCode'] -ceq 'needs-catalog-context'){return [string]$str.NeedsCatalogContext}
-    if([string]$v['longReasonCode'] -cne '' -or [string]$v['twoReasonCode'] -cne ''){return [string]$str.LongNotMeasured}
+    $code=$(if($Row -ceq 'two'){[string]$v['twoReasonCode']}else{[string]$v['longReasonCode']})
+    if($code -ceq 'needs-catalog-context'){return [string]$str.NeedsCatalogContext}
+    if($code -cne ''){return [string]$str.LongNotMeasured}
     return ''
 }
 # What a fixture's Settings additions are once read: the store's defaults, then the fixture's overrides (a key the fixture does not name is the default).
@@ -937,7 +939,8 @@ function Get-SettingsExpectedHidden($Fx){
     if(-not $showEmb){foreach($n in (@('SettingsEmbeddingsGroup','SettingsEmbeddingsBox','SettingsEmbeddingsHelp')+$portNames)){[void]$hid.Add($n)}}
     elseif([string]$eff.embeddings -cne 'on'){foreach($n in $portNames){[void]$hid.Add($n)}}
     elseif([int]$eff.serverPort -ne [int]$eff.embeddingPort){[void]$hid.Add('SettingsEmbeddingPortSame')}
-    if((Get-SettingsExpectedWhy $Fx) -ceq ''){[void]$hid.Add('SettingsContextProfileWhy')}
+    if((Get-SettingsExpectedWhy $Fx 'long') -ceq ''){[void]$hid.Add('SettingsContextProfileWhy')}
+    if((Get-SettingsExpectedWhy $Fx 'two') -ceq ''){[void]$hid.Add('SettingsRequestsWhy')}
     return @($hid.ToArray())
 }
 function Initialize-SettingsRenderPage($Page){
@@ -1131,12 +1134,14 @@ function Test-SettingsCase([string]$Kind,$case){
     $view=Get-SettingsFixtureView $fx
     $wantLongEnabled=[bool]$view['longEnabled']
     $wantTwoEnabled=[bool]$view['twoEnabled']
-    $wantWhy=Get-SettingsExpectedWhy $fx
+    $wantWhy=Get-SettingsExpectedWhy $fx 'long'
     $whyShown=($e['SettingsContextProfileWhy'].Visibility -eq [System.Windows.Visibility]::Visible)
+    $wantTwoWhy=Get-SettingsExpectedWhy $fx 'two'
+    $twoWhyShown=($e['SettingsRequestsWhy'].Visibility -eq [System.Windows.Visibility]::Visible)
     # an item's effective IsEnabled follows its box, so while the Server group is disabled (the unavailable case) only the reason line is judged
     $itemsOk=$true
     if([bool]$e['SettingsServerGroup'].IsEnabled){$itemsOk=([bool]$e['SettingsContextProfileBox'].Items[1].IsEnabled -eq $wantLongEnabled -and [bool]$e['SettingsContextProfileBox'].Items[0].IsEnabled -and [bool]$e['SettingsRequestsBox'].Items[1].IsEnabled -eq $wantTwoEnabled -and [bool]$e['SettingsRequestsBox'].Items[0].IsEnabled)}
-    Check ($itemsOk -and $whyShown -eq ($wantWhy -cne '') -and (-not $whyShown -or [string]$e['SettingsContextProfileWhy'].Text -ceq $wantWhy)) "Long and 2 are enabled exactly as the page's view says, and the one reason line shows NeedsCatalogContext before LongNotMeasured, at $label (long enabled=$($e['SettingsContextProfileBox'].Items[1].IsEnabled) want $wantLongEnabled, 2 enabled=$($e['SettingsRequestsBox'].Items[1].IsEnabled) want $wantTwoEnabled, reason shown=$whyShown want '$wantWhy')"
+    Check ($itemsOk -and $whyShown -eq ($wantWhy -cne '') -and (-not $whyShown -or [string]$e['SettingsContextProfileWhy'].Text -ceq $wantWhy) -and $twoWhyShown -eq ($wantTwoWhy -cne '') -and (-not $twoWhyShown -or [string]$e['SettingsRequestsWhy'].Text -ceq $wantTwoWhy)) "Long and 2 are enabled exactly as the page's view says, and each row's reason line shows its own reason (NeedsCatalogContext before LongNotMeasured, at $label (long enabled=$($e['SettingsContextProfileBox'].Items[1].IsEnabled) want $wantLongEnabled, 2 enabled=$($e['SettingsRequestsBox'].Items[1].IsEnabled) want $wantTwoEnabled, reason shown=$whyShown want '$wantWhy', 2 reason shown=$twoWhyShown want '$wantTwoWhy')"
     if(-not (@($wantHidden) -contains 'SettingsEmbeddingsBox')){
         $embOn=([string]$eff.embeddings -ceq 'on')
         Check ($e['SettingsEmbeddingsBox'].IsChecked -eq $embOn -and [string][System.Windows.Automation.AutomationProperties]::GetName($e['SettingsEmbeddingsBox']) -ceq [string]$str.Embeddings -and [string]$e['SettingsEmbeddingsHelp'].Text -ceq [string]$str.EmbeddingsHelp) "the Embeddings box is shown with its caption name, its state and its help line at $label (checked=$($e['SettingsEmbeddingsBox'].IsChecked) want $embOn)"
