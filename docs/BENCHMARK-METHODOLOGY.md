@@ -136,6 +136,34 @@ Existing entry points are `tools/benchmark.ps1` (single request), `tools/soak.ps
 
 The owner-approved public source repository is [bitworks-io/amd-inference](https://github.com/bitworks-io/amd-inference). FastLLM names Bitworks' integration package for existing engines/models, not a new inference engine. The public methodology page links to the runner, workload definitions and tests; each future result must pin their immutable revision and a reviewed report schema/sanitized example. No sanitized physical result bundle is approved yet. Publish raw/sanitized evidence digests, complete settings, failures, context/concurrency coverage and limitations for each reviewed result. Source visibility does not itself qualify performance, grant an unselected source license or release an installer.
 
+## Match the bench
+
+`fast-llm.ps1 match` runs one pinned speed test on your own PC and prints one copyable line. Two numbers are comparable only when their test strings are identical.
+
+**The test.** The model `qwen3.5-9b-q4-k-m` (its hash is checked against the catalog), a 16384-token context, one request at once, the pinned Vulkan engine from `config/catalog.json`, and the Resizable BAR workaround off. `match` starts its own server on 127.0.0.1 with fixed arguments (your saved settings are not read and are not written), runs the benchmark producer behind `tools/benchmark.ps1` with a 512-token prompt, 128 generated tokens and 5 repetitions, then stops the server on every path. It uses no network: a missing engine, model or licence receipt is a refusal that says to run `install` first. It must run as a standard user.
+
+**The line.**
+
+```
+FastLLM match <median> tok/s (median of 5) | <test string> | driver <version> | PCIe <current> of <max> | peak <temp>
+```
+
+The test string is `fastllm:<app version or unknown>|b<engine build>|<model id>~<first 12 hex of the model sha256>@<context>x<slots>|rebar-<on|off|unknown>`. A field that could not be read prints `n/a`. The median is the decode speed (generated tokens per second) of the 512-token entry with exactly 5 samples. Resizable BAR comes from the same Vulkan heap detector `doctor` uses. When Resizable BAR is off, a second line says: "Resizable BAR is off on this PC. Turn it on in your BIOS for a comparable result."
+
+**Exit codes.**
+
+| Code | Meaning |
+|---|---|
+| 0 | Comparable: the line is printed. |
+| 1 | Any other failure (a server that never became ready, a benchmark failure, no median of 5). |
+| 2 | Refused before anything was measured: a server or `llama-server` process already running, the port in use, an administrator token, `-OutputPath` already exists or its folder is missing, the engine, model or licence receipt missing, a hash mismatch, the wrong engine, a non-loopback host. |
+| 3 | Not comparable: the model did not fit in GPU memory (a reduced-layer fit, spilled memory, a spill check that could not run, too little free VRAM). The line is "NOT COMPARABLE: the model did not fit in GPU memory. Close other apps using the GPU and try again." |
+| 4 | A number is printed but it is not comparable because Resizable BAR and/or the app version is unknown. The line starts with `NOT COMPARABLE: <field> unknown | `. |
+
+The start failure codes that `match` reports as not comparable (exit 3) are `gpu-partial-offload` (the engine put only some layers on the GPU) and `gpu-offload-evidence-missing` (the engine did not report where the layers went). They are recorded as `failureCode` in `status.json` when a start fails that way.
+
+**What it never does.** It never downloads or installs anything, never changes your saved settings or API key, never uses an address other than 127.0.0.1, never runs elevated, never overwrites a file, and never leaves its server running. It writes only inside `<InstallRoot>\match\match-<UTC time>\` (the benchmark result, the server output and `match.json`), the new file named by `-OutputPath` if you give one, and the supervised start's own state files.
+
 ## Reference examples, not AMD evidence
 
 [oMLX performance](https://omlx.ai/benchmarks/performance) and [intelligence](https://omlx.ai/benchmarks/intelligence) pages separate speed and quality and expose configuration/sample information. Its [public benchmark source](https://github.com/jundot/omlx/blob/main/scripts/bench.py) includes separate single-request and batching tests. These are useful transparency examples, not numerical baselines for Windows/AMD or code executed by FastLLM. The supplied shared Gemini summary was not accessible and is not a technical authority for this protocol.
