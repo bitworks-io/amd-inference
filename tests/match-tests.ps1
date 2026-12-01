@@ -77,4 +77,287 @@ Check ((Line $full $goldenTest @('rebar','version')) -ceq ('NOT COMPARABLE: reba
 Check ((& $module {$script:FastLlmMatchSpillText}) -ceq 'NOT COMPARABLE: the model did not fit in GPU memory. Close other apps using the GPU and try again.') 'text: the spill text is the spec wording'
 Check ((& $module {$script:FastLlmMatchRebarOffText}) -ceq 'Resizable BAR is off on this PC. Turn it on in your BIOS for a comparable result.') 'text: the ReBAR-off text is the spec wording'
 
+# ======================= Task 3: the orchestrator through its seams =======================
+$catalogPath=Join-Path $root 'config/catalog.json'
+$temp=Join-Path ([IO.Path]::GetTempPath()) ('fast-llm-match-' + [Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($temp)
+$modelFile='Qwen3.5-9B-Q4_K_M.gguf'
+function New-World([string]$Name){
+    $install=Join-Path $temp $Name
+    $app=Join-Path $temp ($Name + '-app')
+    [void][IO.Directory]::CreateDirectory((Join-Path $install 'models'))
+    [void][IO.Directory]::CreateDirectory($app)
+    [IO.File]::WriteAllText((Join-Path $install ('models/' + $modelFile)),'model-bytes')
+    return [pscustomobject]@{install=$install;app=$app}
+}
+# The bounded stop wait is shortened for the tests that hand match a child that never exits.
+& $module { $script:FastLlmMatchStopWaitSeconds = 3 }
+function Test-ActiveSeams { & $module { @($script:FastLlmMatchSeams.Keys).Count } }
+function Invoke-Match($World,[hashtable]$Seams,[bool]$Allow=$true,[string]$OutputPath='',[string]$Catalog=$catalogPath,[int]$Timeout=20){
+    & $module { param($S,$A) $script:FastLlmMatchSeams=$S;$script:FastLlmMatchAllowSeams=$A } $Seams $Allow
+    try { return (& $module { param($R,$A,$C,$O,$T) Invoke-FastLlmMatch -InstallRoot $R -AppRoot $A -CatalogPath $C -OutputPath $O -LoadTimeoutSeconds $T } $World.install $World.app $Catalog $OutputPath $Timeout) }
+    finally { & $module { $script:FastLlmMatchSeams=@{};$script:FastLlmMatchAllowSeams=$false } }
+}
+function New-Seams([hashtable]$Ctx){
+    $ctx=$Ctx
+    $s=@{}
+    $s.IsAdmin={$false}.GetNewClosure()
+    $s.GetStatus={param($r) [pscustomobject]@{phase='stopped';active=$false}}.GetNewClosure()
+    $s.PortFree={param($p) $true}.GetNewClosure()
+    $s.LlamaProcesses={@()}.GetNewClosure()
+    $s.InstalledRelease={param($a) [pscustomobject]@{version='2026.12.1.1';channel='stable'}}.GetNewClosure()
+    $s.EngineInstalled={param($r) $true}.GetNewClosure()
+    $s.ConsentPresent={param($r) $true}.GetNewClosure()
+    $s.Hardware={param($c,$r) [pscustomobject]@{adapters=@()}}.GetNewClosure()
+    $s.Plan={param($h,$c,$r) [pscustomobject]@{backend='Vulkan';engineVersion='b10698';selectedAdapters=@([pscustomobject]@{device='Vulkan0';name='Example Radeon GPU';freeVramMiB=23000})}}.GetNewClosure()
+    $s.HashFile={param($p,$h) $true}.GetNewClosure()
+    $s.StartServer={param($r,$a,$f) $ctx.starts++;$ctx.active=$true;[pscustomobject]@{process=[pscustomobject]@{HasExited=$false}}}.GetNewClosure()
+    $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='ready';status=[pscustomobject]@{phase='ready';active=$true;spillCheck=[pscustomobject]@{state='ok'};recipe=[pscustomobject]@{adapters=@([pscustomobject]@{name='Example Radeon GPU'})}}}}.GetNewClosure()
+    $s.StopServer={param($r,$h,$w) $ctx.stops++;$ctx.active=$false;$false}.GetNewClosure()
+    $s.Benchmark={param($a) $ctx.benchArgs=$a;$res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');[IO.File]::WriteAllText($a.OutputPath,'{}');$res}.GetNewClosure()
+    $s.RebarDetection={param($n) [pscustomobject]@{classification='rebar-on'}}.GetNewClosure()
+    return $s
+}
+function New-Ctx { @{starts=0;stops=0;active=$false;benchArgs=$null} }
+function Check-Started($Ctx,[string]$Name){
+    Check ($Ctx.starts -eq 1 -and $Ctx.stops -eq 1 -and -not $Ctx.active) "$Name`: the child was started once, StopServer was called exactly once and the final status is inactive"
+}
+function Check-NotStarted($Ctx,$World,[string]$Name){
+    Check ($Ctx.starts -eq 0 -and $Ctx.stops -eq 0) "$Name`: StartServer and StopServer were not called"
+    Check (-not (Test-Path -LiteralPath (Join-Path $World.install 'match'))) "$Name`: no match folder was created"
+}
+$goldenSuccess='FastLLM match 41.3 tok/s (median of 5) | fastllm:2026.12.1.1|b10698|qwen3.5-9b-q4-k-m~03b74727a860@16384x1|rebar-on | driver 26.11.2 | PCIe 4.0 x16 of 4.0 x16 | peak 74 '+$degree+'C'
+
+# ---- success, exit 0, the exact line ----
+$w=New-World 'ok';$ctx=New-Ctx;$seams=New-Seams $ctx
+$r=Invoke-Match $w $seams
+Check ($r.exitCode -eq 0 -and $r.line -ceq $goldenSuccess -and @($r.extraLines).Count -eq 0) 'success: exit 0 and the exact line'
+Check-Started $ctx 'success'
+$ba=$ctx.benchArgs
+Check ($ba.PromptTokens.Count -eq 1 -and $ba.PromptTokens[0] -eq 512 -and $ba.GenerationTokens -eq 128 -and $ba.Repetitions -eq 5 -and $ba.OutputPath -like '*benchmark.json') 'success: the benchmark gets 512/128/5 and an output path in the run folder'
+$runDir=@(Get-ChildItem -LiteralPath (Join-Path $w.install 'match') -Directory)
+Check ($runDir.Count -eq 1 -and $runDir[0].Name -match '^match-\d{8}T\d{6}Z$' -and (Test-Path -LiteralPath (Join-Path $runDir[0].FullName 'match.json')) -and (Test-Path -LiteralPath (Join-Path $runDir[0].FullName 'benchmark.json'))) 'success: match.json and benchmark.json are in <InstallRoot>\match\match-<UTC>\'
+$doc=Read-FastLlmJson (Join-Path $runDir[0].FullName 'match.json')
+Check ($doc.schema -ceq 'fastllm.match.v1' -and $doc.exitCode -eq 0 -and $doc.line -ceq $goldenSuccess -and $doc.testString -ceq 'fastllm:2026.12.1.1|b10698|qwen3.5-9b-q4-k-m~03b74727a860@16384x1|rebar-on' -and $doc.runFolder -ceq $runDir[0].Name) 'success: the match document carries the schema, the test string, the exit code and the run folder name'
+Check (Test-Throws { & $module { param($p) Write-FastLlmMatchDocumentFile -Path $p -Text 'x' } (Join-Path $runDir[0].FullName 'match.json') }) 'the document writer never overwrites (CreateNew)'
+
+# ---- -OutputPath: a new file gets the document; an existing file is refused untouched ----
+$w=New-World 'outnew';$ctx=New-Ctx
+$outFile=Join-Path $temp 'out-new.json'
+$r=Invoke-Match $w (New-Seams $ctx) $true $outFile
+Check ($r.exitCode -eq 0 -and (Test-Path -LiteralPath $outFile) -and (Read-FastLlmJson $outFile).exitCode -eq 0) '-OutputPath: a new file receives the match document'
+$w=New-World 'outexist';$ctx=New-Ctx
+$existing=Join-Path $temp 'out-existing.json'
+[IO.File]::WriteAllText($existing,'keep-me')
+$before=(Get-FileHash -LiteralPath $existing -Algorithm SHA256).Hash
+$r=Invoke-Match $w (New-Seams $ctx) $true $existing
+Check ($r.exitCode -eq 2 -and (Get-FileHash -LiteralPath $existing -Algorithm SHA256).Hash -ceq $before) '-OutputPath: an existing file is refused (exit 2) and stays byte-identical'
+Check-NotStarted $ctx $w '-OutputPath existing'
+$w=New-World 'outparent';$ctx=New-Ctx
+$r=Invoke-Match $w (New-Seams $ctx) $true (Join-Path $temp 'no-such-folder/out.json')
+Check ($r.exitCode -eq 2 -and -not (Test-Path -LiteralPath (Join-Path $temp 'no-such-folder'))) '-OutputPath: a missing parent folder refuses (exit 2) and creates nothing'
+Check-NotStarted $ctx $w '-OutputPath missing parent'
+
+# ---- each refusal: exit 2, nothing started, no match folder ----
+function Test-Refusal([string]$Name,[scriptblock]$Mutate,[int]$ExpectedExit=2){
+    $w=New-World ('refuse-' + $Name);$ctx=New-Ctx;$seams=New-Seams $ctx
+    & $Mutate $seams $w
+    $r=Invoke-Match $w $seams
+    Check ($r.exitCode -eq $ExpectedExit) "refusal $Name`: exit $ExpectedExit"
+    Check-NotStarted $ctx $w "refusal $Name"
+}
+Test-Refusal 'admin' { param($s,$w) $s.IsAdmin={$true} }
+Test-Refusal 'status-active' { param($s,$w) $s.GetStatus={param($r) [pscustomobject]@{phase='ready';active=$true}} }
+Test-Refusal 'port-in-use' { param($s,$w) $s.PortFree={param($p) $false} }
+Test-Refusal 'llama-process' { param($s,$w) $s.LlamaProcesses={@([pscustomobject]@{Name='llama-server'})} }
+Test-Refusal 'engine-missing' { param($s,$w) $s.EngineInstalled={param($r) $false} }
+Test-Refusal 'model-missing' { param($s,$w) Remove-Item -LiteralPath (Join-Path $w.install ('models/' + $modelFile)) }
+Test-Refusal 'consent-missing' { param($s,$w) $s.ConsentPresent={param($r) $false} }
+Test-Refusal 'hash-mismatch' { param($s,$w) $s.HashFile={param($p,$h) $false} }
+Test-Refusal 'wrong-backend' { param($s,$w) $s.Plan={param($h,$c,$r) [pscustomobject]@{backend='ROCm';engineVersion='b10698';selectedAdapters=@([pscustomobject]@{freeVramMiB=23000})}} }
+Test-Refusal 'wrong-engine-version' { param($s,$w) $s.Plan={param($h,$c,$r) [pscustomobject]@{backend='Vulkan';engineVersion='b00001';selectedAdapters=@([pscustomobject]@{freeVramMiB=23000})}} }
+Test-Refusal 'free-vram-below-requirement' { param($s,$w) $s.Plan={param($h,$c,$r) [pscustomobject]@{backend='Vulkan';engineVersion='b10698';selectedAdapters=@([pscustomobject]@{freeVramMiB=7299})}} } 3
+$w=New-World 'refuse-vram-text';$ctx=New-Ctx;$seams=New-Seams $ctx
+$seams.Plan={param($h,$c,$r) [pscustomobject]@{backend='Vulkan';engineVersion='b10698';selectedAdapters=@([pscustomobject]@{freeVramMiB=7299})}}
+$r=Invoke-Match $w $seams
+Check ($r.line -ceq (& $module {$script:FastLlmMatchSpillText})) 'free VRAM below the requirement prints the spill text'
+$w=New-World 'seams-no-allow';$ctx=New-Ctx
+$r=Invoke-Match $w (New-Seams $ctx) $false
+Check ($r.exitCode -eq 2 -and $ctx.starts -eq 0 -and (Test-ActiveSeams) -eq 0) 'seams set without the allow flag refuse with exit 2'
+Check-NotStarted $ctx $w 'seams without allow'
+# non-loopback host in a temp catalog copy
+$badCatalog=Join-Path $temp 'catalog-nonloopback.json'
+[IO.File]::WriteAllText($badCatalog,(([IO.File]::ReadAllText($catalogPath)) -replace '"serverHost":\s*"127\.0\.0\.1"','"serverHost": "0.0.0.0"'))
+Check ((Read-FastLlmJson $badCatalog).hardwarePolicy.serverHost -ceq '0.0.0.0') 'the temp catalog copy has serverHost 0.0.0.0'
+$w=New-World 'refuse-host';$ctx=New-Ctx
+$r=Invoke-Match $w (New-Seams $ctx) $true '' $badCatalog
+Check ($r.exitCode -eq 2) 'a non-loopback catalog serverHost refuses (exit 2)'
+Check-NotStarted $ctx $w 'non-loopback host'
+
+# ---- after the start: every exit path stops the child exactly once ----
+function Test-Started([string]$Name,[scriptblock]$Mutate,[int]$ExpectedExit,[string]$LineLike=''){
+    $w=New-World ('run-' + $Name);$ctx=New-Ctx;$seams=New-Seams $ctx
+    & $Mutate $seams $ctx
+    $r=Invoke-Match $w $seams
+    Check ($r.exitCode -eq $ExpectedExit) "$Name`: exit $ExpectedExit (got $($r.exitCode): $($r.line))"
+    if($LineLike){Check ($r.line -like $LineLike) "$Name`: the line matches $LineLike"}
+    Check-Started $ctx $Name
+    return $r
+}
+function Fresh-Status([string]$Code){ [pscustomobject]@{phase='failed';active=$false;failureCode=$Code;updatedAt=((Get-Date).ToUniversalTime().AddSeconds(5).ToString('o'))} }
+$spillText=& $module {$script:FastLlmMatchSpillText}
+$null=Test-Started 'partial-offload' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'gpu-partial-offload')}}.GetNewClosure() } 3
+$null=Test-Started 'offload-evidence-missing' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='exited';status=(Fresh-Status 'gpu-offload-evidence-missing')}}.GetNewClosure() } 3
+$null=Test-Started 'needs-setup' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'needs-setup-engine-missing')}}.GetNewClosure() } 2
+$null=Test-Started 'port-in-use-at-start' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'port-in-use')}}.GetNewClosure() } 2
+$null=Test-Started 'other-failure-code' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'startup-or-runtime-check-failed')}}.GetNewClosure() } 1
+$null=Test-Started 'exited-without-status' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='exited';status=$null}} } 1
+$null=Test-Started 'wait-timeout' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='timeout';status=$null}} } 1
+$null=Test-Started 'start-throws' { param($s,$c) $s.StartServer={param($r,$a,$f) $c.starts++;$c.active=$true;throw 'spawn failed'}.GetNewClosure() } 1
+$ready=[pscustomobject]@{phase='ready';active=$true;recipe=[pscustomobject]@{adapters=@([pscustomobject]@{name='Example Radeon GPU'})}}
+$r=Test-Started 'spill-spilled' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) $st=$ready.PSObject.Copy();$st|Add-Member spillCheck ([pscustomobject]@{state='spilled'});[pscustomobject]@{outcome='ready';status=$st}}.GetNewClosure() } 3
+Check ($r.line -ceq $spillText) 'spill spilled: prints the spill text'
+$null=Test-Started 'spill-unknown' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='ready';status=$ready}}.GetNewClosure() } 3
+$null=Test-Started 'spill-block-unknown-state' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) $st=$ready.PSObject.Copy();$st|Add-Member spillCheck ([pscustomobject]@{state='unknown'});[pscustomobject]@{outcome='ready';status=$st}}.GetNewClosure() } 3
+function New-SpillFailure{ $e=New-Object InvalidOperationException('spilled');$e.Data['fastllmFailureReason']='gpu-memory-spill';$e }
+$spillFailure=New-SpillFailure
+$null=Test-Started 'benchmark-spill' { param($s,$c) $s.Benchmark={param($a) throw $spillFailure}.GetNewClosure() } 3
+$null=Test-Started 'benchmark-other-failure' { param($s,$c) $s.Benchmark={param($a) throw 'boom'} } 1
+$null=Test-Started 'benchmark-check-unknown' { param($s,$c) $s.Benchmark={param($a) $res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');$res.gpuMemoryCheck.state='unknown';$res} } 3
+$null=Test-Started 'no-median' { param($s,$c) $s.Benchmark={param($a) $res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');$res.summary[1].generation.count=4;$res} } 1
+$r=Test-Started 'rebar-unknown' { param($s,$c) $s.RebarDetection={param($n) [pscustomobject]@{classification='unknown'}} } 4
+Check ($r.line -ceq ('NOT COMPARABLE: rebar unknown | FastLLM match 41.3 tok/s (median of 5) | fastllm:2026.12.1.1|b10698|qwen3.5-9b-q4-k-m~03b74727a860@16384x1|rebar-unknown | driver 26.11.2 | PCIe 4.0 x16 of 4.0 x16 | peak 74 '+$degree+'C')) 'rebar unknown: the prefixed line'
+$r=Test-Started 'rebar-probe-throws' { param($s,$c) $s.RebarDetection={param($n) throw 'probe'} } 4 'NOT COMPARABLE: rebar unknown | *'
+$r=Test-Started 'version-unknown' { param($s,$c) $s.InstalledRelease={param($a) $null} } 4 'NOT COMPARABLE: version unknown | *'
+Check ($r.line -like '*fastllm:unknown|b10698|*') 'version unknown: the test string says fastllm:unknown'
+$r=Test-Started 'both-unknown' { param($s,$c) $s.InstalledRelease={param($a) $null};$s.RebarDetection={param($n) $null} } 4 'NOT COMPARABLE: rebar unknown, version unknown | *'
+$r=Test-Started 'rebar-off' { param($s,$c) $s.RebarDetection={param($n) [pscustomobject]@{classification='rebar-off'}} } 0
+Check (@($r.extraLines).Count -eq 1 -and $r.extraLines[0] -ceq (& $module {$script:FastLlmMatchRebarOffText}) -and $r.line -like '*|rebar-off | *') 'rebar off: exit 0, the second printed line is the ReBAR-off text'
+
+# ---- review focus 3: a stale failed/interrupted status is not this run's result (real WaitReady) ----
+function Set-Status($Install,$Doc){ & $module { param($R,$D) Write-FastLlmState -InstallRoot $R -State $D } $Install $Doc }
+$w=New-World 'stale';$ctx=New-Ctx;$seams=New-Seams $ctx
+$seams.Remove('GetStatus');$seams.Remove('WaitReady')
+Set-Status $w.install ([ordered]@{schemaVersion=1;phase='failed';failureCode='gpu-partial-offload';updatedAt='2020-01-01T00:00:00.0000000Z'})
+$seams.StartServer={param($r,$a,$f) $ctx.starts++;$ctx.active=$true;[pscustomobject]@{process=[pscustomobject]@{HasExited=$true}}}.GetNewClosure()
+$r=Invoke-Match $w $seams
+Check ($r.exitCode -eq 1) 'stale status: an old failed status (gpu-partial-offload) is not taken for this run; the early exit is exit 1, not 3'
+Check-Started $ctx 'stale status'
+Set-Status $w.install ([ordered]@{schemaVersion=1;phase='interrupted';updatedAt='2020-01-01T00:00:00.0000000Z'})
+$w2=New-World 'stale2';$ctx=New-Ctx;$seams=New-Seams $ctx
+$seams.Remove('GetStatus');$seams.Remove('WaitReady')
+Set-Status $w2.install ([ordered]@{schemaVersion=1;phase='interrupted';updatedAt='2020-01-01T00:00:00.0000000Z'})
+$seams.StartServer={param($r,$a,$f) $ctx.starts++;$ctx.active=$true;[pscustomobject]@{process=[pscustomobject]@{HasExited=$false}}}.GetNewClosure()
+$r=Invoke-Match $w2 $seams $true '' $catalogPath 10
+Check ($r.exitCode -eq 1 -and $ctx.stops -eq 1) 'stale status: an old interrupted status is not active, so match proceeds; it ends in the 10 s load timeout (exit 1) and stops the child'
+# a fresh failure written by the child IS the result
+$w3=New-World 'fresh';$ctx=New-Ctx;$seams=New-Seams $ctx
+$seams.Remove('GetStatus');$seams.Remove('WaitReady')
+$freshInstall=$w3.install
+$seams.StartServer={param($r,$a,$f) $ctx.starts++;$ctx.active=$true;Set-Status $freshInstall ([ordered]@{schemaVersion=1;phase='failed';failureCode='gpu-partial-offload';updatedAt=((Get-Date).ToUniversalTime().AddSeconds(2).ToString('o'))});[pscustomobject]@{process=[pscustomobject]@{HasExited=$true}}}.GetNewClosure()
+$r=Invoke-Match $w3 $seams
+Check ($r.exitCode -eq 3) 'fresh failed status with gpu-partial-offload: exit 3 through the real wait'
+Check-Started $ctx 'fresh failed status'
+
+# ---- emitter and consumer agree on the not-comparable failure codes ----
+$emitted=@()
+foreach($log in @('load_tensors: Vulkan0 model buffer size = 100.00 MiB',"load_tensors: offloaded 39/41 layers to GPU`n")){
+    try { & $module { param($T) ConvertFrom-FastLlmPlacementLog -Text $T -Devices @('Vulkan0') } $log | Out-Null } catch { $emitted+=[string]$_.Exception.Data['FastLlmFailureCode'] }
+}
+$consumed=@(& $module { $script:FastLlmMatchNotComparableFailureCodes })
+Check ($emitted.Count -eq 2 -and (@($emitted | Sort-Object) -join ',') -ceq (@($consumed | Sort-Object) -join ',')) 'agreement: the failure codes ConvertFrom-FastLlmPlacementLog emits are exactly the codes match maps to exit 3'
+
+# ---- no network ----
+& $module { function script:Invoke-WebRequest { throw 'network used' }; function script:Invoke-RestMethod { throw 'network used' }; function script:Start-BitsTransfer { throw 'network used' } }
+try {
+    Check ((& $module { try { Invoke-WebRequest -Uri 'http://127.0.0.1:1/' } catch { 'threw' } }) -ceq 'threw') 'the network guards are in place in module scope'
+    $w=New-World 'net-ok';$ctx=New-Ctx
+    $r=Invoke-Match $w (New-Seams $ctx)
+    Check ($r.exitCode -eq 0) 'no network: the success path completes with exit 0 while every web cmdlet throws'
+    $w=New-World 'net-missing';$ctx=New-Ctx;$seams=New-Seams $ctx;Remove-Item -LiteralPath (Join-Path $w.install ('models/' + $modelFile))
+    $r=Invoke-Match $w $seams
+    Check ($r.exitCode -eq 2) 'no network: the model-missing refusal completes with exit 2 while every web cmdlet throws'
+}
+finally { & $module { Remove-Item -LiteralPath Function:\script:Invoke-WebRequest,Function:\script:Invoke-RestMethod,Function:\script:Start-BitsTransfer -ErrorAction SilentlyContinue } }
+
+# ======================= Task 3, step 5: conditions (i) and (ii) end to end =======================
+# The child is the REAL supervisor against the mock llama-server (tests/helpers/match-mock-start.ps1); the real WaitReady and the real StopServer run.
+# Only the benchmark, the hardware plan and the release lookup are canned, and for the success run the spill block of the status that match reads is
+# set to ok in memory (the spill check cannot run on this host; the child's own status.json is not touched).
+$helperPath=Join-Path $PSScriptRoot 'helpers/match-mock-start.ps1'
+# The files the host runtime itself puts in a temp folder are not FastLLM's: the .NET debugger and diagnostic pipes (FIFOs on macOS and Linux, which
+# must never be opened) and the Windows PowerShell script-policy probe. The temp-folder snapshot records names only (-NamesOnly), so nothing there is opened.
+function Get-Snapshot([string]$Dir,[switch]$NamesOnly){
+    $map=@{}
+    if(Test-Path -LiteralPath $Dir){
+        $base=(Get-Item -LiteralPath $Dir).FullName.TrimEnd([char]'\',[char]'/')
+        foreach($f in @(Get-ChildItem -LiteralPath $Dir -Recurse -File -Force -ErrorAction SilentlyContinue)){
+            if($f.Name -match '^(clr-debug-pipe|dotnet-diagnostic|CoreFxPipe_|__PSScriptPolicyTest_)'){continue}
+            $rel=$f.FullName.Substring($base.Length+1).Replace('\','/')
+            if($NamesOnly){$map[$rel]='present';continue}
+            try{$map[$rel]=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash}catch{$map[$rel]='unreadable'}
+        }
+    }
+    return $map
+}
+function Get-SnapshotDiff($Before,$After){
+    $changed=@();foreach($k in $After.Keys){if(-not $Before.ContainsKey($k) -or $Before[$k] -cne $After[$k]){$changed+=$k}}
+    $removed=@();foreach($k in $Before.Keys){if(-not $After.ContainsKey($k)){$removed+=$k}}
+    return [pscustomobject]@{changed=@($changed);removed=@($removed)}
+}
+$allowed=@('^state/status\.json$','^state/operation\.lock$','^state/logs/run-[^/]*\.jsonl$','^state/stop-','^state/benchmark\.lock$','^state/[^/]*-cache\.json$','^state/[^/]*\.last-ready\.json$','^match/match-[^/]+/.+$')
+function Test-Allowed([string]$Rel){foreach($pattern in $allowed){if($Rel -match $pattern){return $true}};return $false}
+function Get-FreePort{$l=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,0);$l.Start();$p=$l.LocalEndpoint.Port;$l.Stop();$p}
+function Test-PortClosed([int]$Port){$probe=New-Object Net.Sockets.TcpClient;try{$probe.Connect('127.0.0.1',$Port);return $false}catch{return $true}finally{$probe.Dispose()}}
+function Invoke-EndToEnd([string]$Name,[string]$Mode,[bool]$SpillOk,[int]$ExpectedExit){
+    $w=New-World ('e2e-' + $Name);$ctx=New-Ctx;$seams=New-Seams $ctx
+    [IO.File]::WriteAllText((Join-Path $w.install 'settings.json'),'{"schemaVersion":1,"serverPort":9191,"thinking":"off","kvContextProfile":"long","kvSlots":2}')
+    [IO.File]::WriteAllBytes((Join-Path $w.install 'api-key.dat'),[byte[]](1,2,3,250,251,252))
+    $scratch=Join-Path $temp ('scratch-' + $Name);[void][IO.Directory]::CreateDirectory($scratch)
+    $port=Get-FreePort
+    $installRoot=$w.install
+    $seams.Remove('GetStatus');$seams.Remove('WaitReady');$seams.Remove('StopServer')
+    $seams.StartServer={param($r,$a,$f)
+        $ctx.starts++
+        $h=& $module { param($IR,$F,$Port,$Mode,$Helper)
+            Initialize-FastLlmProcessHost
+            $child=New-Object Bitworks.FastLlm.ProcessHost
+            $info=New-Object Diagnostics.ProcessStartInfo
+            $info.FileName=(Get-Process -Id $PID).Path
+            $info.Arguments=Join-FastLlmProcessArguments @('-NoLogo','-NoProfile','-NonInteractive','-File',$Helper,'-InstallRoot',$IR,'-Port',([string]$Port),'-Mode',$Mode)
+            $child.Start($info)
+            [pscustomobject]@{host=$child;process=$child.Process;outputPath=(Join-Path $F 'server.output.txt')}
+        } $r $f $port $Mode $helperPath
+        $ctx.handle=$h;$ctx.childPid=[int]$h.process.Id;$h}.GetNewClosure()
+    $seams.WaitReady={param($r,$h,$t,$since)
+        $res=& $module { param($R,$H,$T,$S) Wait-FastLlmMatchReady -InstallRoot $R -Handle $H -TimeoutSeconds $T -Since $S } $r $h $t $since
+        if($SpillOk -and [string]$res.outcome -ceq 'ready'){ $res.status | Add-Member -NotePropertyName spillCheck -NotePropertyValue ([pscustomobject]@{state='ok'}) -Force }
+        $res}.GetNewClosure()
+    $savedTemp=@{};foreach($n in @('TMPDIR','TEMP','TMP')){$savedTemp[$n]=[Environment]::GetEnvironmentVariable($n);[Environment]::SetEnvironmentVariable($n,$scratch)}
+    $installBefore=Get-Snapshot $installRoot;$scratchBefore=Get-Snapshot $scratch -NamesOnly
+    try { $r=Invoke-Match $w $seams $true '' $catalogPath 90 }
+    finally { foreach($n in $savedTemp.Keys){[Environment]::SetEnvironmentVariable($n,$savedTemp[$n])} }
+    $installAfter=Get-Snapshot $installRoot;$scratchAfter=Get-Snapshot $scratch -NamesOnly
+    Check ($r.exitCode -eq $ExpectedExit) "end to end $Name`: exit $ExpectedExit (got $($r.exitCode): $($r.line))"
+    Check ($ctx.starts -eq 1 -and $null -ne $ctx.handle -and $null -eq (Get-Process -Id $ctx.childPid -ErrorAction SilentlyContinue)) "end to end $Name`: the child process is gone"
+    Check (Test-PortClosed $port) "end to end $Name`: the mock server's port is closed (the mock server process is gone)"
+    Check (-not [bool](& $module { param($R) (Get-FastLlmStatus -InstallRoot $R).active } $installRoot)) "end to end $Name`: the final status is inactive"
+    Check ($installAfter['settings.json'] -ceq $installBefore['settings.json'] -and $installAfter['api-key.dat'] -ceq $installBefore['api-key.dat']) "end to end $Name`: settings.json and api-key.dat are byte-identical (condition i)"
+    $diff=Get-SnapshotDiff $installBefore $installAfter
+    $outside=@($diff.changed | Where-Object { -not (Test-Allowed $_) })
+    Check ($outside.Count -eq 0) "end to end $Name`: every changed or new path under the install root is in the allow-list (condition ii; outside: $($outside -join ', '))"
+    Check ($diff.removed.Count -eq 0) "end to end $Name`: no pre-existing file was removed (removed: $($diff.removed -join ', '))"
+    $scratchDiff=Get-SnapshotDiff $scratchBefore $scratchAfter
+    Check ($scratchDiff.changed.Count -eq 0 -and $scratchDiff.removed.Count -eq 0) "end to end $Name`: nothing appeared in the temp folder (changed: $($scratchDiff.changed -join ', '))"
+    Check (Test-Path -LiteralPath (Join-Path $installRoot 'state/status.json')) "end to end $Name`: the supervisor really ran (status.json exists)"
+    return $r
+}
+$r=Invoke-EndToEnd 'success' 'ok' $true 0
+Check ($r.line -like 'FastLLM match 41.3 tok/s*') 'end to end success: the line is the canned benchmark line'
+$r=Invoke-EndToEnd 'partial-offload' 'partial' $false 3
+$e2eStatus=Read-FastLlmJson (Join-Path $temp 'e2e-partial-offload/state/status.json')
+Check ([string]$e2eStatus.failureCode -ceq 'gpu-partial-offload') 'end to end partial offload: the real child recorded failureCode gpu-partial-offload in status.json'
+$r=Invoke-EndToEnd 'spill-unknown' 'ok' $false 3
+
+Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "match-tests: $count checks passed"

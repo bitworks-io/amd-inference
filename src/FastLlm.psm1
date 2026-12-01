@@ -4814,6 +4814,7 @@ Export-ModuleMember -Function @(
     'Test-FastLlmIntegratedName',
     'Test-FastLlmModelConsentReceipt',
     'Test-FastLlmPlanMatchesPlannedRecipe',
+    'Invoke-FastLlmMatch',
     # The optional API key: what the entry points need. None of these takes a key as a parameter; only Get-FastLlmApiKeyForDisplay returns one.
     'Get-FastLlmApiKeyStoreState',
     'Assert-FastLlmApiKeyStore',
