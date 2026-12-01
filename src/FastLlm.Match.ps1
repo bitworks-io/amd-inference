@@ -3,6 +3,7 @@
 
 $script:FastLlmMatchSpillText = 'NOT COMPARABLE: the model did not fit in GPU memory. Close other apps using the GPU and try again.'
 $script:FastLlmMatchRebarOffText = 'Resizable BAR is off on this PC. Turn it on in your BIOS for a comparable result.'
+$script:FastLlmMatchMultiGpuText = 'NOT COMPARABLE: multiple GPUs selected. The pinned test runs on one GPU.'
 
 # fastllm:<version|unknown>|b<engine build>|<model id>~<first 12 hex of the file sha256>@<context>x<slots>|rebar-<on|off|unknown>
 function Format-FastLlmMatchTestString {
@@ -394,9 +395,11 @@ function Invoke-FastLlmMatch {
             }
         }
         if ($null -eq $outcome) {
-            $freeMiB = [int64] 0
-            foreach ($adapter in @($plan.selectedAdapters)) { $freeMiB += [int64] $adapter.freeVramMiB }
-            if ($freeMiB -lt [int64] $model.requiredFreeVramMiB) { $outcome = & $refuse 3 $script:FastLlmMatchSpillText }
+            # The pinned test runs on exactly one GPU; the free-VRAM check is on that one adapter (never a sum over several).
+            $selected = @($plan.selectedAdapters | Where-Object { $null -ne $_ })
+            if ($selected.Count -eq 0) { $outcome = & $refuse 2 'No GPU was selected for the pinned test. Nothing was started.' }
+            elseif ($selected.Count -gt 1) { $outcome = & $refuse 3 $script:FastLlmMatchMultiGpuText }
+            elseif ([int64] $selected[0].freeVramMiB -lt [int64] $model.requiredFreeVramMiB) { $outcome = & $refuse 3 $script:FastLlmMatchSpillText }
         }
 
         # ---- run folder, then the child server ----

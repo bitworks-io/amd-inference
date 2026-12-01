@@ -183,6 +183,35 @@ $w=New-World 'refuse-vram-text';$ctx=New-Ctx;$seams=New-Seams $ctx
 $seams.Plan={param($h,$c,$r) [pscustomobject]@{backend='Vulkan';engineVersion='b10698';selectedAdapters=@([pscustomobject]@{freeVramMiB=7299})}}
 $r=Invoke-Match $w $seams
 Check ($r.line -ceq (& $module {$script:FastLlmMatchSpillText})) 'free VRAM below the requirement prints the spill text'
+Check ($r.exitCode -eq 3) 'one selected GPU below the requirement: exit 3'
+
+# ---- exactly one selected GPU: the free-VRAM check is on that one adapter, never a sum ----
+$w=New-World 'two-gpus';$ctx=New-Ctx;$seams=New-Seams $ctx
+$seams.Plan={param($h,$c,$r) [pscustomobject]@{backend='Vulkan';engineVersion='b10698';selectedAdapters=@([pscustomobject]@{device='Vulkan0';name='Example Radeon GPU';freeVramMiB=23000},[pscustomobject]@{device='Vulkan1';name='Example Radeon GPU';freeVramMiB=23000})}}
+$r=Invoke-Match $w $seams
+Check ($r.exitCode -eq 3 -and $r.line -ceq 'NOT COMPARABLE: multiple GPUs selected. The pinned test runs on one GPU.') "two selected GPUs: exit 3 and the multiple-GPU line (got $($r.exitCode): $($r.line))"
+Check ($r.line -ceq (& $module {$script:FastLlmMatchMultiGpuText})) 'two selected GPUs: the line is FastLlmMatchMultiGpuText'
+Check-NotStarted $ctx $w 'two selected GPUs'
+$w=New-World 'two-gpus-small';$ctx=New-Ctx;$seams=New-Seams $ctx
+$seams.Plan={param($h,$c,$r) [pscustomobject]@{backend='Vulkan';engineVersion='b10698';selectedAdapters=@([pscustomobject]@{freeVramMiB=4000},[pscustomobject]@{freeVramMiB=4000})}}
+$r=Invoke-Match $w $seams
+Check ($r.exitCode -eq 3 -and $r.line -ceq (& $module {$script:FastLlmMatchMultiGpuText})) 'two small GPUs: the multiple-GPU line wins over the spill text (no sum, no per-adapter check)'
+Check-NotStarted $ctx $w 'two small GPUs'
+$w=New-World 'no-gpu';$ctx=New-Ctx;$seams=New-Seams $ctx
+$seams.Plan={param($h,$c,$r) [pscustomobject]@{backend='Vulkan';engineVersion='b10698';selectedAdapters=@()}}
+$r=Invoke-Match $w $seams
+Check ($r.exitCode -eq 2 -and $r.line -ceq 'No GPU was selected for the pinned test. Nothing was started.') "no selected GPU: exit 2 and the no-GPU line (got $($r.exitCode): $($r.line))"
+Check-NotStarted $ctx $w 'no selected GPU'
+$w=New-World 'null-gpu';$ctx=New-Ctx;$seams=New-Seams $ctx
+$seams.Plan={param($h,$c,$r) [pscustomobject]@{backend='Vulkan';engineVersion='b10698';selectedAdapters=@($null)}}
+$r=Invoke-Match $w $seams
+Check ($r.exitCode -eq 2 -and $r.line -ceq 'No GPU was selected for the pinned test. Nothing was started.') 'a null adapter entry counts as no selected GPU'
+Check-NotStarted $ctx $w 'null adapter entry'
+$w=New-World 'one-gpu-enough';$ctx=New-Ctx;$seams=New-Seams $ctx
+$seams.Plan={param($h,$c,$r) [pscustomobject]@{backend='Vulkan';engineVersion='b10698';selectedAdapters=@([pscustomobject]@{device='Vulkan0';name='Example Radeon GPU';freeVramMiB=23000})}}
+$r=Invoke-Match $w $seams
+Check ($r.exitCode -eq 0 -and $r.line -ceq $goldenSuccess) 'one selected GPU with enough free VRAM: proceeds (exit 0, the exact line)'
+Check-Started $ctx 'one selected GPU with enough free VRAM'
 $w=New-World 'seams-no-allow';$ctx=New-Ctx
 $r=Invoke-Match $w (New-Seams $ctx) $false
 Check ($r.exitCode -eq 2 -and $ctx.starts -eq 0 -and (Test-ActiveSeams) -eq 0) 'seams set without the allow flag refuse with exit 2'
