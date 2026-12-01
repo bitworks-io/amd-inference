@@ -156,13 +156,13 @@ The test string is `fastllm:<app version or unknown>|b<engine build>|<model id>~
 |---|---|
 | 0 | Comparable: the line is printed. |
 | 1 | Any other failure (a server that never became ready, a benchmark failure, no median of 5). An elevated (administrator) run also exits 1: the command line refuses it before `match` starts. |
-| 2 | Refused before anything was measured: a server or `llama-server` process already running, the port in use, `-OutputPath` already exists or its folder is missing, the engine, model or licence receipt missing, a hash mismatch, the wrong engine, a non-loopback host. |
-| 3 | Not comparable: the model did not fit in GPU memory (a reduced-layer fit, spilled memory, a spill check that could not run, too little free VRAM). The line is "NOT COMPARABLE: the model did not fit in GPU memory. Close other apps using the GPU and try again." |
+| 2 | Refused before anything was measured: a server or `llama-server` process already running, the port in use, `-OutputPath` already exists or its folder is missing, the engine, model or licence receipt missing, a hash mismatch, the wrong engine, a non-loopback host, no GPU selected. |
+| 3 | Not comparable: the model did not fit in GPU memory (a reduced-layer fit, spilled memory, a spill check that could not run, too little free VRAM on the one selected GPU), or more than one GPU selected. The lines are "NOT COMPARABLE: the model did not fit in GPU memory. Close other apps using the GPU and try again." and, for more than one GPU, "NOT COMPARABLE: multiple GPUs selected. The pinned test runs on one GPU." `match` needs exactly one selected GPU, and the free-VRAM check is on that one GPU. |
 | 4 | A number is printed but it is not comparable because Resizable BAR and/or the app version is unknown. The line starts with `NOT COMPARABLE: <field> unknown | `. |
 
 The start failure codes that `match` reports as not comparable (exit 3) are `gpu-partial-offload` (the engine put only some layers on the GPU) and `gpu-offload-evidence-missing` (the engine did not report where the layers went). They are recorded as `failureCode` in `status.json` when a start fails that way.
 
-**What it never does.** It never downloads or installs anything, never changes your saved settings or API key, never uses an address other than 127.0.0.1, never runs elevated, never overwrites a file, and never leaves its server running. It writes only inside `<InstallRoot>\match\match-<UTC time>\` (the benchmark result, the server output and `match.json`), the new file named by `-OutputPath` if you give one, and the supervised start's own state files.
+**What it never does.** It never downloads or installs anything, never changes your saved settings or API key, never uses an address other than 127.0.0.1, never runs elevated, never overwrites a file, and never leaves its server running. Its server start passes the internal `-NoReadyRecords` switch (not for normal use), so the start leaves no last-ready, device-identity or self-test record behind: Start at sign-in and model recovery keep your own setup. It writes only inside `<InstallRoot>\match\match-<UTC time>\` (the benchmark result, the server output and `match.json`), the new file named by `-OutputPath` if you give one, and the supervised start's own state files.
 
 ## Reference examples, not AMD evidence
 
