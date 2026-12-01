@@ -484,9 +484,17 @@ $r=Invoke-EndToEnd 'spill-unknown' 'ok' $false 3
 # ======================= Task 4: the CLI action (a real child process, no seams) =======================
 $pwshExe=(Get-Process -Id $PID).Path
 $cliScript=Join-Path $root 'fast-llm.ps1'
+# On Windows PowerShell 5.1 a native child's stderr line redirected with 2>&1 under $ErrorActionPreference='Stop' is a terminating
+# NativeCommandError (the usage errors below write to stderr on purpose), so the preference is relaxed for the call only, as in
+# preload-tests.ps1. pwsh 7 on the Mac never throws here, so this path is proven only by the Windows PowerShell CI job.
 function Invoke-Cli([string[]]$Arguments){
-    $output=& $pwshExe -NoLogo -NoProfile -NonInteractive -File $cliScript @Arguments 2>&1 | Out-String
-    return [pscustomobject]@{exit=$LASTEXITCODE;out=$output}
+    $previous=$ErrorActionPreference
+    $ErrorActionPreference='Continue'
+    try {
+        $output=(& $pwshExe -NoLogo -NoProfile -NonInteractive -File $cliScript @Arguments 2>&1 | ForEach-Object { if($_ -is [Management.Automation.ErrorRecord]){ $_.ToString() } else { [string]$_ } } | Out-String)
+        $code=$global:LASTEXITCODE
+    } finally { $ErrorActionPreference=$previous }
+    return [pscustomobject]@{exit=$code;out=$output}
 }
 $cli=Invoke-Cli @('match','-InstallRoot',(Join-Path $temp 'cli-usage'),'-ContextSize','8192')
 Check ($cli.exit -ne 0 -and $cli.out -match 'no tuning parameters' -and $cli.out -match 'ContextSize') 'cli: match -ContextSize is a usage error naming the parameter'
