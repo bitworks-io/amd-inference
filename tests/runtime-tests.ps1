@@ -153,6 +153,19 @@ try {
     Remove-Item -LiteralPath $cached.modelPath
     Check ($null -eq (Get-FastLlmRecoveryPlan @options)) 'recovery never downloads a missing artifact'
 
+    $noOffloadFailure=$null
+    try { & $module { ConvertFrom-FastLlmPlacementLog -Text 'load_tensors: Vulkan0 model buffer size = 100.00 MiB' -Devices @('Vulkan0') } | Out-Null } catch { $noOffloadFailure=$_.Exception }
+    Check ($null -ne $noOffloadFailure -and $noOffloadFailure.Message -ceq 'Missing or ambiguous layer-offload evidence.' -and [string]$noOffloadFailure.Data['FastLlmFailureCode'] -ceq 'gpu-offload-evidence-missing') 'a log with no layer-offload line is typed gpu-offload-evidence-missing (message unchanged)'
+    $partialLogFailure=$null
+    try { & $module { ConvertFrom-FastLlmPlacementLog -Text "load_tensors: offloaded 30/33 layers to GPU`n" -Devices @('Vulkan0') } | Out-Null } catch { $partialLogFailure=$_.Exception }
+    Check ($null -ne $partialLogFailure -and $partialLogFailure.Message -ceq 'The engine did not report all model layers on GPU.' -and [string]$partialLogFailure.Data['FastLlmFailureCode'] -ceq 'gpu-partial-offload') 'a log with 30/33 layers on GPU is typed gpu-partial-offload (message unchanged)'
+
+    # Regression: a full-offload log still returns exactly the object origin/main's function returned (property names and order, values).
+    $fullLog="load_tensors: offloaded 41/41 layers to GPU`nload_tensors:      Vulkan0 model buffer size =  1234.50 MiB`n"
+    $fullPlacement=& $module { param($T) ConvertFrom-FastLlmPlacementLog -Text $T -Devices @('Vulkan0') } $fullLog
+    Check ((@($fullPlacement.PSObject.Properties.Name) -join ',') -ceq 'reportedLayers,totalLayers,devices,modelBufferMiB,reportedAllLayers,physicalResidencyVerified') 'full offload: the placement object keeps exactly the same property names in the same order'
+    Check ($fullPlacement.reportedLayers -eq 41 -and $fullPlacement.totalLayers -eq 41 -and @($fullPlacement.devices).Count -eq 1 -and $fullPlacement.devices[0] -ceq 'Vulkan0' -and @($fullPlacement.modelBufferMiB).Count -eq 1 -and $fullPlacement.modelBufferMiB[0].device -ceq 'Vulkan0' -and $fullPlacement.modelBufferMiB[0].sizeMiB -eq 1234.5 -and $fullPlacement.reportedAllLayers -eq $true -and $fullPlacement.physicalResidencyVerified -eq $false) 'full offload: the placement values are unchanged'
+    Check ((@($fullPlacement.modelBufferMiB[0].PSObject.Properties.Name) -join ',') -ceq 'device,sizeMiB') 'full offload: the model-buffer entries keep their property names and order'
     foreach ($mode in @('partial','context','unstable','chat','sse','exit','timeout','duplicate','flood','diagduplicate','diagflood','ok')) {
         $listener=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,0)
         $listener.Start();$port=$listener.LocalEndpoint.Port;$listener.Stop()
@@ -231,6 +244,13 @@ try {
             $pattern=switch($mode){partial{'not report all'};context{'Effective context'};unstable{'not repeatable'};chat{'no text'};sse{'completion marker'};exit{'before readiness'};timeout{'deadline'};duplicate{'ambiguous'}}
             Throws { & $module { param($P,$R,$T) Invoke-FastLlmSupervisedServer -Plan $P -InstallRoot $R -LoadTimeoutSeconds $T } $plan $runRoot $(if($mode -eq 'timeout'){2}else{90}) } $pattern
             Check ((Get-FastLlmStatus $runRoot).phase -eq 'failed') "$mode failure recorded"
+            if($mode -eq 'partial'){
+                $partialFailure=$null
+                $partialRoot=Join-Path $temp 'partial-typed'
+                $partialLock=Enter-FastLlmOperation $partialRoot
+                try { & $module { param($P,$R,$T) Invoke-FastLlmSupervisedServer -Plan $P -InstallRoot $R -LoadTimeoutSeconds $T } $plan $partialRoot 90 | Out-Null } catch { $partialFailure=$_.Exception } finally { $partialLock.Dispose() }
+                Check ($null -ne $partialFailure -and [string]$partialFailure.Data['FastLlmFailureCode'] -ceq 'gpu-partial-offload') 'a reduced-layer fit (partial offload) fails the supervised start with the typed gpu-partial-offload code'
+            }
         }
         $probe=New-Object Net.Sockets.TcpClient
         try {

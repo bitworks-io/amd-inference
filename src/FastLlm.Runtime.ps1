@@ -676,14 +676,22 @@ function Set-FastLlmSwitchOutcome {
     catch { $null = $_ }
 }
 
+# A placement refusal with a typed code (Data['FastLlmFailureCode']); the message is unchanged. The CLI's top-level catch records the code in status.json.
+function New-FastLlmPlacementFailure {
+    param([string] $Message, [string] $Code)
+    $failure = New-Object -TypeName System.InvalidOperationException -ArgumentList $Message
+    $failure.Data['FastLlmFailureCode'] = $Code
+    return $failure
+}
+
 function ConvertFrom-FastLlmPlacementLog {
     [CmdletBinding()]
     param([string] $Text, [string[]] $Devices)
     $offloads = [regex]::Matches($Text, '(?m)^.*load_tensors: offloaded (\d+)/(\d+) layers to GPU\s*$')
-    if ($offloads.Count -ne 1) { throw 'Missing or ambiguous layer-offload evidence.' }
+    if ($offloads.Count -ne 1) { throw (New-FastLlmPlacementFailure -Message 'Missing or ambiguous layer-offload evidence.' -Code 'gpu-offload-evidence-missing') }
     $loaded = [int] $offloads[0].Groups[1].Value
     $total = [int] $offloads[0].Groups[2].Value
-    if ($total -le 0 -or $loaded -ne $total) { throw 'The engine did not report all model layers on GPU.' }
+    if ($total -le 0 -or $loaded -ne $total) { throw (New-FastLlmPlacementFailure -Message 'The engine did not report all model layers on GPU.' -Code 'gpu-partial-offload') }
     $buffers = [regex]::Matches($Text, '(?m)^.*load_tensors:\s+(Vulkan\d+|ROCm\d+)\s+model buffer size\s*=\s*([0-9.]+) MiB\s*$')
     $reportedBuffers=@()
     foreach ($buffer in $buffers) {
