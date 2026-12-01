@@ -81,6 +81,8 @@ param(
     # start with a typed failure code (needs-setup-model-missing, needs-setup-consent-missing, needs-setup-model-invalid,
     # needs-setup-engine-missing, needs-setup-prerequisite-missing), never RuntimeCheckFailed, and model recovery or substitution
     # is disabled. Absent means the default start, unchanged.
+    # -No stays bound to this parameter (an exact alias wins over a prefix) now that -NoReadyRecords exists.
+    [Alias('No')]
     [switch] $NoDownload,
 
     # update and models -Remove/-RemoveQuarantined: confirm without the interactive prompt (update -Unattended requires it).
@@ -189,6 +191,9 @@ param(
 
     # start, install and plan: ignore the saved settings for this run (explicit parameters still apply).
     [switch] $IgnoreUserSettings,
+
+    # start only, internal: used by match; not for normal use. The start leaves no last-ready, device-identity or self-test record at Ready.
+    [switch] $NoReadyRecords,
 
     # start only: the setup a preview showed (a recipe id). The start picks the setup automatically, like a start without -Recipe, and runs it
     # or the Vulkan setup that stands in for it; any other final setup is refused. Not with -Recipe or -ModelId.
@@ -442,6 +447,7 @@ if ($PSBoundParameters.ContainsKey('ChatPage')) { $ChatPage = $ChatPage.ToLowerI
 $requestedContextProfile = $null
 if ($PSBoundParameters.ContainsKey('KvContextProfile')) { $requestedContextProfile = $KvContextProfile.ToLowerInvariant() }
 if ($IgnoreUserSettings -and $effectiveAction -notin @('plan', 'install', 'start')) { throw '-IgnoreUserSettings is supported only by plan, install and start.' }
+if ($NoReadyRecords -and $effectiveAction -ne 'start') { throw '-NoReadyRecords is internal (used by match) and supported only by start.' }
 if ($PSBoundParameters.ContainsKey('ServerPort')) { $null = ConvertTo-FastLlmServerPort -Value $ServerPort }
 if ($PSBoundParameters.ContainsKey('Port')) { $null = ConvertTo-FastLlmServerPort -Value $Port }
 if ($effectiveAction -in @('plan', 'install', 'start', 'doctor')) {
@@ -1109,6 +1115,7 @@ try {
                 $startPolicyOptions.VulkanBarMitigation = $VulkanBarMitigation
                 if ($ThroughputCanary) { $startPolicyOptions.ThroughputCanary = $true }
                 if (-not $SkipSelfTest) { $startPolicyOptions.SelfTest = $true }
+                if ($NoReadyRecords) { $startPolicyOptions.NoReadyRecords = $true }
                 if ($DeviceBinding -ne 'off') { $startPolicyOptions.DeviceBinding = $DeviceBinding }
                 if ($effectiveIdleStopMinutes -gt 0) { $startPolicyOptions.IdleStopMinutes = $effectiveIdleStopMinutes }
                 # Only when asked: the supervisor then also looks for a switch request, and a switch is a full start of the other model.

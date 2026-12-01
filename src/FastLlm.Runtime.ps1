@@ -1227,6 +1227,9 @@ function Invoke-FastLlmSupervisedServer {
           [string] $VulkanBarMitigation='off', [switch] $ThroughputCanary,
           # Post-load self-test (default off for direct callers; the CLI start enables it).
           [switch] $SelfTest,
+          # Opt-in, internal: passed only for match's child start. The Ready records that later starts read (selftest.json, the last-ready record, the
+          # device identity record) are not written. Absent = today's behaviour.
+          [switch] $NoReadyRecords,
           # W03 Phase A device binding. Absent or off: nothing below runs and no field is added. record observes only.
           # enforce additionally fails a start whose binding is not bound (before launch) or whose post-load device check fails;
           # both failures are typed (FastLlmReason DeviceBindingFailed) and never trigger model recovery.
@@ -1672,8 +1675,10 @@ function Invoke-FastLlmSupervisedServer {
             if ($Plan.PSObject.Properties['recipe'] -and $Plan.recipe) { $recipeId = $Plan.recipe.id }
             $state.selfTest = $selfTestResult
             Add-FastLlmRunLogEvent -InstallRoot $InstallRoot -State $state -Event 'self-test' -Fields { Get-FastLlmRunLogSelfTestFields -Result $selfTestResult }
-            try { Write-FastLlmState -InstallRoot $InstallRoot -FileName 'selftest.json' -State ([ordered]@{ schemaVersion = 1; recipeId = $recipeId; modelId = [string] $Plan.model.id
-                        engineBuild = [string] $Plan.engineVersion; result = $selfTestResult }) } catch { }
+            if (-not $NoReadyRecords) {
+                try { Write-FastLlmState -InstallRoot $InstallRoot -FileName 'selftest.json' -State ([ordered]@{ schemaVersion = 1; recipeId = $recipeId; modelId = [string] $Plan.model.id
+                            engineBuild = [string] $Plan.engineVersion; result = $selfTestResult }) } catch { }
+            }
             try { $state.updatedAt = (Get-Date).ToUniversalTime().ToString('o'); Write-FastLlmState -InstallRoot $InstallRoot -State $state } catch { }
             if ($selfTestResult.status -eq 'pass') { Write-Host "Self-test passed: $($selfTestResult.generationTokS) tok/s generation, $($selfTestResult.promptTokS) tok/s prompt." }
             elseif ($selfTestResult.status -eq 'skipped') {
@@ -1713,7 +1718,7 @@ function Invoke-FastLlmSupervisedServer {
             $SwitchContext['readyPlan'] = $Plan
             if ($null -ne $switchReadyResult) { Add-FastLlmRunLogEvent -InstallRoot $InstallRoot -State $state -Event 'switch-result' -Fields { Get-FastLlmRunLogSwitchResultFields -Result $switchReadyResult -FailureCode $switchReadyCode } }
         }
-        if ($state.recipe) {
+        if ($state.recipe -and -not $NoReadyRecords) {
             # profile and requestedContextSize are additive: ids and numbers only. Start at sign-in reads them to build its saved request
             # (the recovery reader ignores them). They are omitted when the plan does not carry them.
             $lastReady = [ordered]@{
@@ -1723,7 +1728,7 @@ function Invoke-FastLlmSupervisedServer {
             if ($Plan.PSObject.Properties['requestedContextSize'] -and $null -ne $Plan.requestedContextSize) { $lastReady.requestedContextSize = [int]$Plan.requestedContextSize }
             Write-FastLlmState -InstallRoot $InstallRoot -FileName ($Plan.hardwareFingerprint+'.last-ready.json') -State $lastReady
         }
-        if ($null -ne $deviceIdentity) {
+        if ($null -ne $deviceIdentity -and -not $NoReadyRecords) {
             # Advisory: the identity record is written only now (a failed start leaves the file untouched). Any failure is caught here,
             # so it can never reach the start's catch block, change the phase or trigger model recovery.
             try { $identityWritten = Write-FastLlmDeviceIdentityRecord -InstallRoot $InstallRoot -Identity $deviceIdentity; $state.identityRecord = $(if ($identityWritten -is [bool] -and -not $identityWritten) { 'unavailable' } else { 'recorded' }) }

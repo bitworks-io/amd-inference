@@ -354,6 +354,13 @@ $allowed=@('^state/status\.json$','^state/operation\.lock$','^state/logs/run-[^/
 function Test-Allowed([string]$Rel){foreach($pattern in $allowed){if($Rel -match $pattern){return $true}};return $false}
 function Get-FreePort{$l=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,0);$l.Start();$p=$l.LocalEndpoint.Port;$l.Stop();$p}
 function Test-PortClosed([int]$Port){$probe=New-Object Net.Sockets.TcpClient;try{$probe.Connect('127.0.0.1',$Port);return $false}catch{return $true}finally{$probe.Dispose()}}
+# ---- match always passes the internal -NoReadyRecords switch, from ONE argument list ----
+$childArgList=@(& $module { Get-FastLlmMatchChildArguments -AppRoot 'APP' -InstallRoot 'INSTALL' -ContextSize 16384 })
+Check (@($childArgList | Where-Object { $_ -ceq '-NoReadyRecords' }).Count -eq 1) 'match child arguments: -NoReadyRecords appears exactly once'
+foreach($needed in @('start','-IgnoreUserSettings','-NoDownload','-VulkanBarMitigation','off','-Unattended')){ Check ($childArgList -ccontains $needed) "match child arguments: contain $needed" }
+$matchSourceText=[IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.Match.ps1'))
+$startBody=[regex]::Match($matchSourceText,'(?s)function Start-FastLlmMatchServer \{.*?\r?\n\}\r?\n')
+Check ($startBody.Success -and $startBody.Value.Contains('Get-FastLlmMatchChildArguments') -and -not $startBody.Value.Contains("'-IgnoreUserSettings'")) 'Start-FastLlmMatchServer builds its arguments only through Get-FastLlmMatchChildArguments (no second copy of the list)'
 function Invoke-EndToEnd([string]$Name,[string]$Mode,[bool]$SpillOk,[int]$ExpectedExit){
     $w=New-World ('e2e-' + $Name);$ctx=New-Ctx;$seams=New-Seams $ctx
     [IO.File]::WriteAllText((Join-Path $w.install 'settings.json'),'{"schemaVersion":1,"serverPort":9191,"thinking":"off","kvContextProfile":"long","kvSlots":2}')
@@ -364,15 +371,20 @@ function Invoke-EndToEnd([string]$Name,[string]$Mode,[bool]$SpillOk,[int]$Expect
     $seams.Remove('GetStatus');$seams.Remove('WaitReady');$seams.Remove('StopServer')
     $seams.StartServer={param($r,$a,$f)
         $ctx.starts++
-        $h=& $module { param($IR,$F,$Port,$Mode,$Helper)
+        # The helper gets -NoReadyRecords only when the real child argument list carries it (match's own list is the single source).
+        $childArgs=& $module { param($A,$R,$C) Get-FastLlmMatchChildArguments -AppRoot $A -InstallRoot $R -ContextSize $C } $a $r 16384
+        $noReady=[bool]($childArgs -ccontains '-NoReadyRecords')
+        $h=& $module { param($IR,$F,$Port,$Mode,$Helper,$NoReady)
             Initialize-FastLlmProcessHost
             $child=New-Object Bitworks.FastLlm.ProcessHost
             $info=New-Object Diagnostics.ProcessStartInfo
             $info.FileName=(Get-Process -Id $PID).Path
-            $info.Arguments=Join-FastLlmProcessArguments @('-NoLogo','-NoProfile','-NonInteractive','-File',$Helper,'-InstallRoot',$IR,'-Port',([string]$Port),'-Mode',$Mode)
+            $helperArgs=@('-NoLogo','-NoProfile','-NonInteractive','-File',$Helper,'-InstallRoot',$IR,'-Port',([string]$Port),'-Mode',$Mode)
+            if($NoReady){ $helperArgs+='-NoReadyRecords' }
+            $info.Arguments=Join-FastLlmProcessArguments $helperArgs
             $child.Start($info)
             [pscustomobject]@{host=$child;process=$child.Process;outputPath=(Join-Path $F 'server.output.txt')}
-        } $r $f $port $Mode $helperPath
+        } $r $f $port $Mode $helperPath $noReady
         $ctx.handle=$h;$ctx.childPid=[int]$h.process.Id;$h}.GetNewClosure()
     $seams.WaitReady={param($r,$h,$t,$since,$pre)
         $res=& $module { param($R,$H,$T,$S,$P) Wait-FastLlmMatchReady -InstallRoot $R -Handle $H -TimeoutSeconds $T -Since $S -PreRunId $P } $r $h $t $since $pre
@@ -395,6 +407,8 @@ function Invoke-EndToEnd([string]$Name,[string]$Mode,[bool]$SpillOk,[int]$Expect
     $scratchDiff=Get-SnapshotDiff $scratchBefore $scratchAfter
     Check ($scratchDiff.changed.Count -eq 0 -and $scratchDiff.removed.Count -eq 0) "end to end $Name`: nothing appeared in the temp folder (changed: $($scratchDiff.changed -join ', '))"
     Check (Test-Path -LiteralPath (Join-Path $installRoot 'state/status.json')) "end to end $Name`: the supervisor really ran (status.json exists)"
+    $leftBehind=@($installAfter.Keys | Where-Object { $_ -match '^state/[^/]*\.last-ready\.json$' -or $_ -ceq 'state/selftest.json' -or $_ -match '^state/device-identity[^/]*\.json$' })
+    Check ($leftBehind.Count -eq 0) "end to end $Name`: no last-ready, self-test or device identity record was left behind (found: $($leftBehind -join ', '))"
     $appDiff=Get-SnapshotDiff $appBefore $appAfter
     Check ($appDiff.changed.Count -eq 0 -and $appDiff.removed.Count -eq 0) "end to end $Name`: the app root is unchanged (changed: $($appDiff.changed -join ', '))"
     return $r

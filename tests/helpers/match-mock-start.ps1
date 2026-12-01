@@ -2,7 +2,7 @@
 # Test stand-in for the child "fast-llm.ps1 start" that match launches: it runs the REAL supervisor (Invoke-FastLlmSupervisedServer)
 # against the mock llama-server, holding the operation lock as the CLI does. On a failure it writes the typed failure code into
 # status.json the way the CLI's top-level catch does. Modes are the mock server's ('ok', 'partial').
-param([Parameter(Mandatory = $true)][string]$InstallRoot, [Parameter(Mandatory = $true)][int]$Port, [string]$Mode = 'ok')
+param([Parameter(Mandatory = $true)][string]$InstallRoot, [Parameter(Mandatory = $true)][int]$Port, [string]$Mode = 'ok', [switch]$NoReadyRecords)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Import-Module (Join-Path $repo 'src/FastLlm.psm1') -Force
@@ -19,7 +19,7 @@ $plan = [pscustomobject]@{
 $plan.model | Add-Member -NotePropertyMembers @{ parallel = 1; cacheTypeK = 'f16'; cacheTypeV = 'f16' }
 $lock = & $module { param($R) Enter-FastLlmOperation $R } $InstallRoot
 try {
-    & $module { param($P, $R, $C) Invoke-FastLlmSupervisedServer -Plan $P -InstallRoot $R -LoadTimeoutSeconds 120 -CatalogPath $C } $plan $InstallRoot (Join-Path $repo 'config/catalog.json') | Out-Null
+    & $module { param($P, $R, $C, $N) Invoke-FastLlmSupervisedServer -Plan $P -InstallRoot $R -LoadTimeoutSeconds 120 -CatalogPath $C -NoReadyRecords:$N } $plan $InstallRoot (Join-Path $repo 'config/catalog.json') ([bool]$NoReadyRecords) | Out-Null
 }
 catch {
     $failure = $_

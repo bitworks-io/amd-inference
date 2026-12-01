@@ -492,6 +492,80 @@ try {
     }
 
 
+    # ================= -NoReadyRecords: the cross-run records (selftest.json, last-ready; the device identity record is in device-binding-tests) =================
+    # Without the switch a start that reaches Ready writes selftest.json and the last-ready record. With it, neither is created and a seeded
+    # copy of each stays byte-identical; status.json is still written.
+    function Invoke-ReadyRecordsRun([string]$Label,[bool]$NoRecords,[bool]$Seed,[bool]$Identity=$false){
+        $listener=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,0)
+        $listener.Start();$port=$listener.LocalEndpoint.Port;$listener.Stop()
+        $runRoot=Join-Path $temp ('ready-records-'+$Label)
+        $lock=Enter-FastLlmOperation $runRoot
+        $plan=[pscustomobject]@{
+            enginePath=(Get-Process -Id $PID).Path
+            serverArguments=@('-NoLogo','-NoProfile','-File',(Join-Path $PSScriptRoot 'helpers/mock-server.ps1'),'-Port',"$port",'-Mode','selftest-ok','-Model','test-model','-Context','1024')
+            endpoint="http://127.0.0.1:$port/v1"; selectedAdapters=@([pscustomobject]@{device='Vulkan0'})
+            hardwareFingerprint='synthetic';engineVersion='test';model=[pscustomobject]@{id='test-model';contextSize=1024;sha256=('0'*64)}
+            catalogVersion='test';backend='Vulkan';splitMode='none';tensorSplit=$null;modelPath='test-model'
+            recipe=[pscustomobject]@{id='r1';origin='bitworks';label='Measured by Bitworks on this card';evidenceUrl='https://bitworks.io/amd/results/x';expected=$null}
+        }
+        $plan.model | Add-Member -NotePropertyMembers @{parallel=1;cacheTypeK='f16';cacheTypeV='f16'}
+        $stateDir=Join-Path $runRoot 'state'
+        $selfTestPath=Join-Path $stateDir 'selftest.json'
+        $readyPath=Join-Path $stateDir 'synthetic.last-ready.json'
+        $identityPath=Join-Path $stateDir 'device-identity.json'
+        $seedBytes=[Text.Encoding]::ASCII.GetBytes('{"seeded":"known bytes"}')
+        if($Seed){
+            [void][IO.Directory]::CreateDirectory($stateDir)
+            [IO.File]::WriteAllBytes($selfTestPath,$seedBytes);[IO.File]::WriteAllBytes($readyPath,$seedBytes);[IO.File]::WriteAllBytes($identityPath,$seedBytes)
+        }
+        # The device binding is Windows-only; with -Identity a stub stands in for it and hands the supervisor a synthetic identity, so the REAL
+        # identity record writer and the status update run on every host.
+        $savedBinding=$null
+        if($Identity){
+            $savedBinding=& $module {(Get-Command Invoke-FastLlmDeviceBinding).ScriptBlock}
+            & $module { function script:Invoke-FastLlmDeviceBinding { param($Plan,$InstallRoot,$BarDecision,$Mode)
+                [pscustomobject]@{ record=[pscustomobject][ordered]@{mode=$Mode;status='bound'}; luid=$null; change=$null; lines=@()
+                    identity=[pscustomobject]@{ fingerprint=('a'*64); adapters=@([pscustomobject]@{ name='Example Radeon GPU'; pciIds='1002:744c'; slotHash=('b'*64); driverVersion='32.0.1.1' }) } } } }
+        }
+        $stopper=New-Object Diagnostics.Process
+        $stopper.StartInfo.FileName=(Get-Process -Id $PID).Path
+        $stopCode="Import-Module '$($root.Replace("'","''"))/src/FastLlm.psm1'; for (`$i=0; `$i -lt 600; `$i++) { try { `$s=Get-FastLlmStatus '$($runRoot.Replace("'","''"))'; if (`$s.phase -eq 'ready') { Request-FastLlmStop '$($runRoot.Replace("'","''"))'; exit 0 } } catch {}; Start-Sleep -Milliseconds 200 }; exit 1"
+        $stopper.StartInfo.Arguments='-NoLogo -NoProfile -OutputFormat Text -EncodedCommand '+[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($stopCode))
+        $stopper.StartInfo.UseShellExecute=$false
+        $stopper.Start()|Out-Null
+        $exit=$null;$failure=$null
+        try {
+            try { $exit=& $module { param($P,$R,$C,$N,$X) Invoke-FastLlmSupervisedServer -Plan $P -InstallRoot $R -LoadTimeoutSeconds 90 -CatalogPath $C -SelfTest -NoReadyRecords:$N @X } $plan $runRoot $catalog $NoRecords $(if($Identity){@{DeviceBinding='record'}}else{@{}}) }
+            catch { $failure=$_.Exception }
+            [void]$stopper.WaitForExit(20000)
+        } finally {
+            if(-not $stopper.HasExited){$stopper.Kill()};$stopper.Dispose();$lock.Dispose()
+            if($null -ne $savedBinding){ & $module { param($B) Set-Item -Path 'Function:script:Invoke-FastLlmDeviceBinding' -Value $B } $savedBinding }
+        }
+        $failureText='';if($null -ne $failure){$failureText=$failure.Message}
+        return [pscustomobject]@{exit=$exit;failure=$failure;failureText=$failureText;selfTestPath=$selfTestPath;readyPath=$readyPath;identityPath=$identityPath;seedBytes=$seedBytes;status=(Get-FastLlmStatus $runRoot)}
+    }
+    $rrNormal=Invoke-ReadyRecordsRun 'normal' $false $true
+    Check ($null -eq $rrNormal.failure -and $rrNormal.exit -eq 0) "ready records, switch absent: the start reaches Ready and stops cleanly ($($rrNormal.failureText))"
+    $rrSelf=Read-FastLlmJson $rrNormal.selfTestPath;$rrReady=Read-FastLlmJson $rrNormal.readyPath
+    Check ($rrSelf.schemaVersion -eq 1 -and $rrSelf.modelId -ceq 'test-model' -and $rrSelf.result.status -ceq 'pass') 'ready records, switch absent: selftest.json is written as today (replaces the seeded copy)'
+    Check ($rrReady.kind -ceq 'api-smoke-only' -and $rrReady.modelId -ceq 'test-model' -and $rrReady.hardwareFingerprint -ceq 'synthetic') 'ready records, switch absent: the last-ready record is written as today (replaces the seeded copy)'
+    $rrId=Invoke-ReadyRecordsRun 'identity-normal' $false $true $true
+    $rrIdDoc=Read-FastLlmJson $rrId.identityPath
+    Check ($null -eq $rrId.failure -and $rrIdDoc.schema -ceq 'fastllm.device-identity.v1' -and $rrIdDoc.identityFingerprint -ceq ('a'*64) -and $rrId.status.identityRecord -ceq 'recorded') 'ready records, switch absent: the device identity record is written as today (replaces the seeded copy) and status.json says recorded'
+    $rrIdFresh=Invoke-ReadyRecordsRun 'identity-switch-fresh' $true $false $true
+    Check ($null -eq $rrIdFresh.failure -and -not (Test-Path -LiteralPath $rrIdFresh.identityPath) -and $rrIdFresh.status.identityRecord -cne 'recorded') 'ready records, -NoReadyRecords: no device identity record is created and the status update for it is skipped'
+    $rrIdSeeded=Invoke-ReadyRecordsRun 'identity-switch-seeded' $true $true $true
+    Check ($null -eq $rrIdSeeded.failure -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($rrIdSeeded.identityPath)) -ceq [Convert]::ToBase64String($rrIdSeeded.seedBytes)) 'ready records, -NoReadyRecords: a pre-existing device identity record is byte-identical afterwards'
+    $rrFresh=Invoke-ReadyRecordsRun 'switch-fresh' $true $false
+    Check ($null -eq $rrFresh.failure -and $rrFresh.exit -eq 0 -and $rrFresh.status.selfTest.status -ceq 'pass') "ready records, -NoReadyRecords: the start still reaches Ready and the self-test still runs ($($rrFresh.failureText))"
+    Check (-not (Test-Path -LiteralPath $rrFresh.selfTestPath) -and -not (Test-Path -LiteralPath $rrFresh.readyPath)) 'ready records, -NoReadyRecords: neither selftest.json nor the last-ready record is created'
+    Check (Test-Path -LiteralPath (Join-Path (Split-Path $rrFresh.selfTestPath -Parent) 'status.json')) 'ready records, -NoReadyRecords: status.json is still written'
+    $rrSeeded=Invoke-ReadyRecordsRun 'switch-seeded' $true $true
+    Check ($null -eq $rrSeeded.failure -and $rrSeeded.exit -eq 0) 'ready records, -NoReadyRecords with seeded records: the start completes'
+    Check ([Convert]::ToBase64String([IO.File]::ReadAllBytes($rrSeeded.selfTestPath)) -ceq [Convert]::ToBase64String($rrSeeded.seedBytes)) 'ready records, -NoReadyRecords: a pre-existing selftest.json is byte-identical afterwards'
+    Check ([Convert]::ToBase64String([IO.File]::ReadAllBytes($rrSeeded.readyPath)) -ceq [Convert]::ToBase64String($rrSeeded.seedBytes)) 'ready records, -NoReadyRecords: a pre-existing last-ready record is byte-identical afterwards'
+
     # ================= the settable port: plain occupied-port refusal =================
     $portCases=@{}
     function Get-FreeTestPort { $l=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,0);$l.Start();$p=$l.LocalEndpoint.Port;$l.Stop();return $p }

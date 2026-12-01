@@ -196,6 +196,14 @@ function Read-FastLlmMatchRelease {
     catch { return $null }
 }
 
+# The child "fast-llm.ps1 start" argument list: the one copy. -NoReadyRecords keeps the test model out of the user's last-ready, device-identity
+# and self-test records.
+function Get-FastLlmMatchChildArguments {
+    param([string] $AppRoot, [string] $InstallRoot, [int] $ContextSize)
+    return [string[]] @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', (Join-Path $AppRoot 'fast-llm.ps1'),
+        'start', '-InstallRoot', $InstallRoot, '-ModelId', $script:FastLlmMatchModelId, '-ContextSize', ([string] $ContextSize), '-IgnoreUserSettings', '-NoDownload', '-VulkanBarMitigation', 'off', '-Unattended', '-NoReadyRecords')
+}
+
 # Production StartServer: the SAME host executable runs a child "fast-llm.ps1 start" with fixed per-run arguments, in a kill-on-close job.
 # Its output (one combined stream) is kept in memory by the process host and written to the run folder when the server is stopped.
 function Start-FastLlmMatchServer {
@@ -205,8 +213,7 @@ function Start-FastLlmMatchServer {
     try {
         $info = New-Object Diagnostics.ProcessStartInfo
         $info.FileName = (Get-Process -Id $PID).Path
-        $info.Arguments = Join-FastLlmProcessArguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', (Join-Path $AppRoot 'fast-llm.ps1'),
-            'start', '-InstallRoot', $InstallRoot, '-ModelId', $script:FastLlmMatchModelId, '-ContextSize', ([string] $ContextSize), '-IgnoreUserSettings', '-NoDownload', '-VulkanBarMitigation', 'off', '-Unattended')
+        $info.Arguments = Join-FastLlmProcessArguments (Get-FastLlmMatchChildArguments -AppRoot $AppRoot -InstallRoot $InstallRoot -ContextSize $ContextSize)
         $child.Start($info)
     }
     catch { $child.Dispose(); throw }
