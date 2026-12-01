@@ -42,36 +42,57 @@ Check ((Rebar ([pscustomobject]@{classification='rebar-on'})) -ceq 'on' -and (Re
 
 # ---- Task 2: summary ----
 function Summary($Result){& $module {param($R) Get-FastLlmMatchSummary -Result $R} $Result}
-function NewResult(){Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json')}
-$full=Summary (NewResult)
-Check ($full.medianDecodeTokS -eq 41.3) 'summary: the median comes from the 512 entry (DECOY 1: an earlier 4096 entry with 99.9 is ignored)'
+# The real recorded result (tests/fixtures/match-benchmark-result.json, trimmed to the fields the summary reads). On that PC the driver
+# cross-check, the PCIe root port and the optional telemetry probe did not resolve, so the line prints n/a for them.
+function NewResult(){Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.json')}
+$real=Summary (NewResult)
+Check ($real.medianDecodeTokS -eq 43.87890929372439 -and $real.gpuMemoryCheck -ceq 'ok') 'summary (real result): the median of the 5 decode speeds of the 512-token entry; the spill state is ok'
+Check ($null -eq $real.driver -and $null -eq $real.pcieCurrent -and $null -eq $real.pcieMax -and $null -eq $real.peakTempC) 'summary (real result): the not-filled driver, the unknown PCIe link and the unknown telemetry are null'
+Check ($real.gpuName -ceq 'AMD Radeon RX 5700 XT' -and $real.vramMiB -eq 8176 -and $real.windowsBuild -ceq 'Microsoft Windows NT 10.0.26200.0') 'summary (real result): adapter name, VRAM and OS'
+# The formatting paths: the real result plus blocks added HERE in the shapes src/FastLlm.Benchmark.ps1 writes (a filled driver, a captured PCIe
+# link, captured telemetry with a hotspot decoy) and DECOY 1, an earlier 4096-token entry. None of these added values was recorded.
+function NewFullResult(){
+    $r=NewResult
+    $decoy=[pscustomobject]@{promptTokens=4096;generation=[pscustomobject]@{count=5;median=99.9;minimum=99.0;maximum=100.5;p95=100.5;p95Caution=$true}}
+    $r.summary=@($decoy,$r.summary[0])
+    $r.recipeDriverEvidence=[pscustomobject]@{status='filled';reason=$null;source='setupapi-device-property+adlx-cross-check';value='26.11.2'}
+    $link={[pscustomobject]@{width=16;speed='Gen4 16GT/s';generation=4;widthReason=$null;speedReason=$null}}
+    $r.pciLinkEvidence=[pscustomobject]@{status='captured';reason=$null;provenance='setupapi-root-port-link';current=(& $link);max=(& $link)}
+    $metric={param($Min,$Med,$Max) [pscustomobject]@{count=8;minimum=$Min;median=$Med;maximum=$Max;mean=$Med;unavailableCount=0}}
+    $r.telemetry=[pscustomobject]@{status='captured';reason=$null;perSample=@(
+        [pscustomobject]@{requestedPromptTokens=512;repetition=1;rowCount=8;metrics=[pscustomobject]@{gpuTemperatureC=(& $metric 66.0 70.0 72.0);gpuHotspotTemperatureC=(& $metric 80.0 85.0 99.0)}},
+        [pscustomobject]@{requestedPromptTokens=512;repetition=2;rowCount=8;metrics=[pscustomobject]@{gpuTemperatureC=(& $metric 70.0 73.0 74.0);gpuHotspotTemperatureC=(& $metric 80.0 86.0 99.0)}})}
+    return $r
+}
+$full=Summary (NewFullResult)
+Check ($full.medianDecodeTokS -eq 43.87890929372439) 'summary: the median comes from the 512 entry (DECOY 1: an earlier 4096 entry with 99.9 is ignored)'
 Check ($full.driver -ceq '26.11.2' -and $full.pcieCurrent -ceq '4.0 x16' -and $full.pcieMax -ceq '4.0 x16') 'summary: driver and PCIe link'
-Check ($full.gpuName -ceq 'Example Radeon GPU' -and $full.vramMiB -eq 24560 -and $full.windowsBuild -ceq 'Microsoft Windows NT 10.0.26100.0') 'summary: adapter name, VRAM and OS'
 Check ($full.peakTempC -eq 74 -and $full.gpuMemoryCheck -ceq 'ok') 'summary: peak is the max of the GPU temperature maximums (the hotspot decoy of 99 is ignored); the spill state is ok'
-$r=NewResult;$r.summary[1].generation.count=4
+$r=NewFullResult;$r.summary[1].generation.count=4
 Check ($null -eq (Summary $r).medianDecodeTokS) 'summary: DECOY 2 the 512 entry with 4 generation samples gives a null median'
-$r=NewResult;$r.summary=@($r.summary[0])
+$r=NewFullResult;$r.summary=@($r.summary[0])
 Check ($null -eq (Summary $r).medianDecodeTokS) 'summary: no 512 entry gives a null median'
-$r=NewResult;$r.recipeDriverEvidence.status='not-filled';$r.recipeDriverEvidence.value=$null
+$r=NewFullResult;$r.recipeDriverEvidence.status='not-filled';$r.recipeDriverEvidence.value=$null
 Check ($null -eq (Summary $r).driver) 'summary: a driver that is not filled is null'
-$r=NewResult;$r.pciLinkEvidence.current.widthReason='property-unavailable';$r.pciLinkEvidence.current.width=$null
+$r=NewFullResult;$r.pciLinkEvidence.current.widthReason='property-unavailable';$r.pciLinkEvidence.current.width=$null
 $s=Summary $r
 Check ($null -eq $s.pcieCurrent -and $s.pcieMax -ceq '4.0 x16') 'summary: a current link with a width reason is null; the max link is kept'
-$r=NewResult;$r.pciLinkEvidence.current=$null
+$r=NewFullResult;$r.pciLinkEvidence.current=$null
 Check ($null -eq (Summary $r).pcieCurrent) 'summary: an absent link block is null'
-$r=NewResult;$r.telemetry.status='unknown'
+$r=NewFullResult;$r.telemetry.status='unknown'
 Check ($null -eq (Summary $r).peakTempC) 'summary: telemetry unknown gives a null peak'
-$r=NewResult;$r.telemetry.status='partial'
+$r=NewFullResult;$r.telemetry.status='partial'
 Check ((Summary $r).peakTempC -eq 74) 'summary: partial telemetry still gives the peak'
-$r=NewResult;$r.gpuMemoryCheck.state='spilled'
+$r=NewFullResult;$r.gpuMemoryCheck.state='spilled'
 Check ((Summary $r).gpuMemoryCheck -ceq 'spilled') 'summary: the spill state is carried'
 
 # ---- Task 2: line ----
 function Line($Summary,$Test,$Not){& $module {param($S,$T,$N) Format-FastLlmMatchLine -Summary $S -TestString $T -NotComparable $N} $Summary $Test $Not}
-$goldenLine='FastLLM match 41.3 tok/s (median of 5) | '+$goldenTest+' | driver 26.11.2 | PCIe 4.0 x16 of 4.0 x16 | peak 74 '+$degree+'C'
+$goldenLine='FastLLM match 43.9 tok/s (median of 5) | '+$goldenTest+' | driver 26.11.2 | PCIe 4.0 x16 of 4.0 x16 | peak 74 '+$degree+'C'
 Check ((Line $full $goldenTest @()) -ceq $goldenLine) 'line: the full line equals the spec example, byte for byte'
-$r=NewResult;$r.recipeDriverEvidence.status='not-filled';$r.pciLinkEvidence.current=$null;$r.telemetry.status='unknown'
-Check ((Line (Summary $r) $goldenTest @()) -ceq ('FastLLM match 41.3 tok/s (median of 5) | '+$goldenTest+' | driver n/a | PCIe n/a | peak n/a')) 'line: missing driver, PCIe and temperature print n/a'
+Check ((Line $real $goldenTest @()) -ceq ('FastLLM match 43.9 tok/s (median of 5) | '+$goldenTest+' | driver n/a | PCIe n/a | peak n/a')) 'line (real result): 43.9 tok/s, and n/a for the driver, the PCIe link and the temperature'
+$r=NewFullResult;$r.recipeDriverEvidence.status='not-filled';$r.pciLinkEvidence.current=$null;$r.telemetry.status='unknown'
+Check ((Line (Summary $r) $goldenTest @()) -ceq ('FastLLM match 43.9 tok/s (median of 5) | '+$goldenTest+' | driver n/a | PCIe n/a | peak n/a')) 'line: missing driver, PCIe and temperature print n/a'
 Check ((Line $full $goldenTest @('rebar')) -ceq ('NOT COMPARABLE: rebar unknown | '+$goldenLine)) 'line: -NotComparable rebar prefixes the line'
 Check ((Line $full $goldenTest @('rebar','version')) -ceq ('NOT COMPARABLE: rebar unknown, version unknown | '+$goldenLine)) 'line: two unknown fields are both named'
 Check ((& $module {$script:FastLlmMatchSpillText}) -ceq 'NOT COMPARABLE: the model did not fit in GPU memory. Close other apps using the GPU and try again.') 'text: the spill text is the spec wording'
@@ -116,7 +137,7 @@ function New-Seams([hashtable]$Ctx){
     $s.StartServer={param($r,$a,$f) $ctx.starts++;$ctx.active=$true;[pscustomobject]@{process=[pscustomobject]@{HasExited=$false}}}.GetNewClosure()
     $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='ready';status=[pscustomobject]@{phase='ready';active=$true;spillCheck=[pscustomobject]@{state='ok'};recipe=[pscustomobject]@{adapters=@([pscustomobject]@{name='Example Radeon GPU'})}}}}.GetNewClosure()
     $s.StopServer={param($r,$h,$w) $ctx.stops++;$ctx.active=$false;$false}.GetNewClosure()
-    $s.Benchmark={param($a) $ctx.benchArgs=$a;$res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');Write-Result $a.OutputPath $res}.GetNewClosure()
+    $s.Benchmark={param($a) $ctx.benchArgs=$a;$res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.json');Write-Result $a.OutputPath $res}.GetNewClosure()
     $s.RebarDetection={param($n) [pscustomobject]@{classification='rebar-on'}}.GetNewClosure()
     return $s
 }
@@ -128,7 +149,7 @@ function Check-NotStarted($Ctx,$World,[string]$Name){
     Check ($Ctx.starts -eq 0 -and $Ctx.stops -eq 0) "$Name`: StartServer and StopServer were not called"
     Check (-not (Test-Path -LiteralPath (Join-Path $World.install 'match'))) "$Name`: no match folder was created"
 }
-$goldenSuccess='FastLLM match 41.3 tok/s (median of 5) | fastllm:2026.12.1.1|b10698|qwen3.5-9b-q4-k-m~03b74727a860@16384x1|rebar-on | driver 26.11.2 | PCIe 4.0 x16 of 4.0 x16 | peak 74 '+$degree+'C'
+$goldenSuccess='FastLLM match 43.9 tok/s (median of 5) | fastllm:2026.12.1.1|b10698|qwen3.5-9b-q4-k-m~03b74727a860@16384x1|rebar-on | driver n/a | PCIe n/a | peak n/a'
 
 # ---- success, exit 0, the exact line ----
 $w=New-World 'ok';$ctx=New-Ctx;$seams=New-Seams $ctx
@@ -256,10 +277,10 @@ $null=Test-Started 'benchmark-spill' { param($s,$c) $s.Benchmark={param($a) thro
 $null=Test-Started 'benchmark-stray-output' { param($s,$c) $inner=$s.Benchmark;$s.Benchmark={param($a) 'stray text';42;& $inner $a}.GetNewClosure() } 0
 $null=Test-Started 'benchmark-no-result-file' { param($s,$c) $s.Benchmark={param($a) $null} } 1
 $null=Test-Started 'benchmark-other-failure' { param($s,$c) $s.Benchmark={param($a) throw 'boom'} } 1
-$null=Test-Started 'benchmark-check-unknown' { param($s,$c) $s.Benchmark={param($a) $res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');$res.gpuMemoryCheck.state='unknown';Write-Result $a.OutputPath $res} } 3
-$null=Test-Started 'no-median' { param($s,$c) $s.Benchmark={param($a) $res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');$res.summary[1].generation.count=4;Write-Result $a.OutputPath $res} } 1
+$null=Test-Started 'benchmark-check-unknown' { param($s,$c) $s.Benchmark={param($a) $res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.json');$res.gpuMemoryCheck.state='unknown';Write-Result $a.OutputPath $res} } 3
+$null=Test-Started 'no-median' { param($s,$c) $s.Benchmark={param($a) $res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.json');$res.summary[0].generation.count=4;Write-Result $a.OutputPath $res} } 1
 $r=Test-Started 'rebar-unknown' { param($s,$c) $s.RebarDetection={param($n) [pscustomobject]@{classification='unknown'}} } 4
-Check ($r.line -ceq ('NOT COMPARABLE: rebar unknown | FastLLM match 41.3 tok/s (median of 5) | fastllm:2026.12.1.1|b10698|qwen3.5-9b-q4-k-m~03b74727a860@16384x1|rebar-unknown | driver 26.11.2 | PCIe 4.0 x16 of 4.0 x16 | peak 74 '+$degree+'C')) 'rebar unknown: the prefixed line'
+Check ($r.line -ceq 'NOT COMPARABLE: rebar unknown | FastLLM match 43.9 tok/s (median of 5) | fastllm:2026.12.1.1|b10698|qwen3.5-9b-q4-k-m~03b74727a860@16384x1|rebar-unknown | driver n/a | PCIe n/a | peak n/a') 'rebar unknown: the prefixed line'
 $r=Test-Started 'rebar-probe-throws' { param($s,$c) $s.RebarDetection={param($n) throw 'probe'} } 4 'NOT COMPARABLE: rebar unknown | *'
 $r=Test-Started 'version-unknown' { param($s,$c) $s.InstalledRelease={param($a) $null} } 4 'NOT COMPARABLE: version unknown | *'
 Check ($r.line -like '*fastllm:unknown|b10698|*') 'version unknown: the test string says fastllm:unknown'
@@ -447,7 +468,7 @@ function Invoke-EndToEnd([string]$Name,[string]$Mode,[bool]$SpillOk,[int]$Expect
     return $r
 }
 $r=Invoke-EndToEnd 'success' 'ok' $true 0
-Check ($r.line -like 'FastLLM match 41.3 tok/s*') 'end to end success: the line is the canned benchmark line'
+Check ($r.line -like 'FastLLM match 43.9 tok/s*') 'end to end success: the line is the canned benchmark line'
 $r=Invoke-EndToEnd 'partial-offload' 'partial' $false 3
 $e2eStatus=Read-FastLlmJson (Join-Path $temp 'e2e-partial-offload/state/status.json')
 Check ([string]$e2eStatus.failureCode -ceq 'gpu-partial-offload') 'end to end partial offload: the real child recorded failureCode gpu-partial-offload in status.json'

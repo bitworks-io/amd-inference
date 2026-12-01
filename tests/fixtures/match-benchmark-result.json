@@ -1,0 +1,48 @@
+{
+  "note": "Trimmed from a real Invoke-FastLlmBenchmark result (producer fastllm-benchmark-vnext vnext.4, recorded 2026-11-23T18:26:18Z on a lab PC; sha256 of the untrimmed file f918e62a3452f7b6c33dc9ce71e4d809a622c52688f53b270b59d238e07b9afa). Only the fields the match summary reads are kept, with their recorded values; everything else (host and inventory capture, identifiers, samples, producer pins) is removed. On that PC the driver cross-check, the PCIe root port and the optional telemetry probe did not resolve, so those blocks are recorded as not filled / unknown.",
+  "schemaVersion": 1,
+  "resultKind": "native-windows-api-benchmark-not-full-qualification",
+  "modelId": "qwen3.5-9b-q4-k-m",
+  "os": "Microsoft Windows NT 10.0.26200.0",
+  "recipe": {
+    "adapters": [
+      {
+        "device": "Vulkan0",
+        "name": "AMD Radeon RX 5700 XT",
+        "vramMiB": 8176
+      }
+    ]
+  },
+  "summary": [
+    {
+      "promptTokens": 512,
+      "generation": {
+        "count": 5,
+        "median": 43.87890929372439,
+        "minimum": 43.73409940897465,
+        "maximum": 44.050119399913484,
+        "p95": 44.050119399913484,
+        "p95Caution": true
+      }
+    }
+  ],
+  "gpuMemoryCheck": {
+    "state": "ok"
+  },
+  "recipeDriverEvidence": {
+    "status": "not-filled",
+    "reason": "cross-check-not-passed",
+    "value": null
+  },
+  "pciLinkEvidence": {
+    "status": "unknown",
+    "reason": "root-port-not-found",
+    "current": null,
+    "max": null
+  },
+  "telemetry": {
+    "status": "unknown",
+    "reason": "optional-probe-failed",
+    "perSample": []
+  }
+}
