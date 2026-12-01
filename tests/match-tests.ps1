@@ -9,6 +9,10 @@ $module=Get-Module FastLlm
 $count=0
 function Check([bool]$Condition,[string]$Message){if(-not $Condition){throw "FAIL: $Message"};$script:count++;Write-Host "PASS: $Message"}
 function Test-Throws([scriptblock]$Action){try{& $Action | Out-Null;return $false}catch{return $true}}
+# Seams and GetNewClosure(): CI runs this file as .\tests\match-tests.ps1 from its step script, not with -File, so the script's functions and
+# variables are NOT global. A GetNewClosure() block sees only the LOCAL variables of the scope that created it (never a function): it is used only
+# where a block must keep such a local ($ctx, $c, a copied function such as $writeResult), and every other seam is a plain block that resolves
+# names when match calls it.
 $degree=[string][char]0x00B0
 $sha='03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8'
 
@@ -123,6 +127,7 @@ function Invoke-Match($World,[hashtable]$Seams,[bool]$Allow=$true,[string]$Outpu
 function Write-Result([string]$Path,$Result){[IO.File]::WriteAllText($Path,($Result|ConvertTo-Json -Depth 16))}
 function New-Seams([hashtable]$Ctx){
     $ctx=$Ctx
+    $writeResult=${function:Write-Result}
     $s=@{}
     $s.IsAdmin={$false}.GetNewClosure()
     $s.GetStatus={param($r) [pscustomobject]@{phase='stopped';active=$false}}.GetNewClosure()
@@ -137,7 +142,7 @@ function New-Seams([hashtable]$Ctx){
     $s.StartServer={param($r,$a,$f) $ctx.starts++;$ctx.active=$true;[pscustomobject]@{process=[pscustomobject]@{HasExited=$false}}}.GetNewClosure()
     $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='ready';status=[pscustomobject]@{phase='ready';active=$true;spillCheck=[pscustomobject]@{state='ok'};recipe=[pscustomobject]@{adapters=@([pscustomobject]@{name='Example Radeon GPU'})}}}}.GetNewClosure()
     $s.StopServer={param($r,$h,$w) $ctx.stops++;$ctx.active=$false;$false}.GetNewClosure()
-    $s.Benchmark={param($a) $ctx.benchArgs=$a;$res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.json');Write-Result $a.OutputPath $res}.GetNewClosure()
+    $s.Benchmark={param($a) $ctx.benchArgs=$a;$res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.json');& $writeResult $a.OutputPath $res}.GetNewClosure()
     $s.RebarDetection={param($n) [pscustomobject]@{classification='rebar-on'}}.GetNewClosure()
     return $s
 }
@@ -154,7 +159,7 @@ $goldenSuccess='FastLLM match 43.9 tok/s (median of 5) | fastllm:2026.12.1.1|b10
 # ---- success, exit 0, the exact line ----
 $w=New-World 'ok';$ctx=New-Ctx;$seams=New-Seams $ctx
 $r=Invoke-Match $w $seams
-Check ($r.exitCode -eq 0 -and $r.line -ceq $goldenSuccess -and @($r.extraLines).Count -eq 0) 'success: exit 0 and the exact line'
+Check ($r.exitCode -eq 0 -and $r.line -ceq $goldenSuccess -and @($r.extraLines).Count -eq 0) "success: exit 0 and the exact line (got $($r.exitCode): $($r.line); notes: $(@($r.document.notes) -join '; '))"
 Check-Started $ctx 'success'
 $ba=$ctx.benchArgs
 Check ($ba.PromptTokens.Count -eq 1 -and $ba.PromptTokens[0] -eq 512 -and $ba.GenerationTokens -eq 128 -and $ba.Repetitions -eq 5 -and $ba.OutputPath -like '*benchmark.json') 'success: the benchmark gets 512/128/5 and an output path in the run folder'
@@ -258,22 +263,22 @@ function Test-Started([string]$Name,[scriptblock]$Mutate,[int]$ExpectedExit,[str
 }
 function Fresh-Status([string]$Code){ [pscustomobject]@{phase='failed';active=$false;failureCode=$Code;updatedAt=((Get-Date).ToUniversalTime().AddSeconds(5).ToString('o'))} }
 $spillText=& $module {$script:FastLlmMatchSpillText}
-$null=Test-Started 'partial-offload' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'gpu-partial-offload')}}.GetNewClosure() } 3
-$null=Test-Started 'offload-evidence-missing' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='exited';status=(Fresh-Status 'gpu-offload-evidence-missing')}}.GetNewClosure() } 3
-$null=Test-Started 'needs-setup' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'needs-setup-engine-missing')}}.GetNewClosure() } 2
-$null=Test-Started 'port-in-use-at-start' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'port-in-use')}}.GetNewClosure() } 2
-$null=Test-Started 'other-failure-code' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'startup-or-runtime-check-failed')}}.GetNewClosure() } 1
+$null=Test-Started 'partial-offload' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'gpu-partial-offload')}} } 3
+$null=Test-Started 'offload-evidence-missing' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='exited';status=(Fresh-Status 'gpu-offload-evidence-missing')}} } 3
+$null=Test-Started 'needs-setup' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'needs-setup-engine-missing')}} } 2
+$null=Test-Started 'port-in-use-at-start' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'port-in-use')}} } 2
+$null=Test-Started 'other-failure-code' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='failed';status=(Fresh-Status 'startup-or-runtime-check-failed')}} } 1
 $null=Test-Started 'exited-without-status' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='exited';status=$null}} } 1
 $null=Test-Started 'wait-timeout' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='timeout';status=$null}} } 1
 $null=Test-Started 'start-throws' { param($s,$c) $s.StartServer={param($r,$a,$f) $c.starts++;$c.active=$true;throw 'spawn failed'}.GetNewClosure() } 1
 $ready=[pscustomobject]@{phase='ready';active=$true;recipe=[pscustomobject]@{adapters=@([pscustomobject]@{name='Example Radeon GPU'})}}
-$r=Test-Started 'spill-spilled' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) $st=$ready.PSObject.Copy();$st|Add-Member spillCheck ([pscustomobject]@{state='spilled'});[pscustomobject]@{outcome='ready';status=$st}}.GetNewClosure() } 3
+$r=Test-Started 'spill-spilled' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) $st=$ready.PSObject.Copy();$st|Add-Member spillCheck ([pscustomobject]@{state='spilled'});[pscustomobject]@{outcome='ready';status=$st}} } 3
 Check ($r.line -ceq $spillText) 'spill spilled: prints the spill text'
-$null=Test-Started 'spill-unknown' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='ready';status=$ready}}.GetNewClosure() } 3
-$null=Test-Started 'spill-block-unknown-state' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) $st=$ready.PSObject.Copy();$st|Add-Member spillCheck ([pscustomobject]@{state='unknown'});[pscustomobject]@{outcome='ready';status=$st}}.GetNewClosure() } 3
+$null=Test-Started 'spill-unknown' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='ready';status=$ready}} } 3
+$null=Test-Started 'spill-block-unknown-state' { param($s,$c) $s.WaitReady={param($r,$h,$t,$since) $st=$ready.PSObject.Copy();$st|Add-Member spillCheck ([pscustomobject]@{state='unknown'});[pscustomobject]@{outcome='ready';status=$st}} } 3
 function New-SpillFailure{ $e=New-Object InvalidOperationException('spilled');$e.Data['fastllmFailureReason']='gpu-memory-spill';$e }
 $spillFailure=New-SpillFailure
-$null=Test-Started 'benchmark-spill' { param($s,$c) $s.Benchmark={param($a) throw $spillFailure}.GetNewClosure() } 3
+$null=Test-Started 'benchmark-spill' { param($s,$c) $s.Benchmark={param($a) throw $spillFailure} } 3
 $null=Test-Started 'benchmark-stray-output' { param($s,$c) $inner=$s.Benchmark;$s.Benchmark={param($a) 'stray text';42;& $inner $a}.GetNewClosure() } 0
 $null=Test-Started 'benchmark-no-result-file' { param($s,$c) $s.Benchmark={param($a) $null} } 1
 $null=Test-Started 'benchmark-other-failure' { param($s,$c) $s.Benchmark={param($a) throw 'boom'} } 1
@@ -290,6 +295,7 @@ Check (@($r.extraLines).Count -eq 1 -and $r.extraLines[0] -ceq (& $module {$scri
 
 # ---- review focus 3: a stale failed/interrupted status is not this run's result (real WaitReady) ----
 function Set-Status($Install,$Doc){ & $module { param($R,$D) Write-FastLlmState -InstallRoot $R -State $D } $Install $Doc }
+$setStatus=${function:Set-Status}
 $w=New-World 'stale';$ctx=New-Ctx;$seams=New-Seams $ctx
 $seams.Remove('GetStatus');$seams.Remove('WaitReady')
 Set-Status $w.install ([ordered]@{schemaVersion=1;phase='failed';failureCode='gpu-partial-offload';updatedAt='2020-01-01T00:00:00.0000000Z'})
@@ -308,7 +314,7 @@ Check ($r.exitCode -eq 1 -and $ctx.stops -eq 1) 'stale status: an old interrupte
 $w3=New-World 'fresh';$ctx=New-Ctx;$seams=New-Seams $ctx
 $seams.Remove('GetStatus');$seams.Remove('WaitReady')
 $freshInstall=$w3.install
-$seams.StartServer={param($r,$a,$f) $ctx.starts++;$ctx.active=$true;Set-Status $freshInstall ([ordered]@{schemaVersion=1;phase='failed';failureCode='gpu-partial-offload';updatedAt=((Get-Date).ToUniversalTime().AddSeconds(2).ToString('o'))});[pscustomobject]@{process=[pscustomobject]@{HasExited=$true}}}.GetNewClosure()
+$seams.StartServer={param($r,$a,$f) $ctx.starts++;$ctx.active=$true;& $setStatus $freshInstall ([ordered]@{schemaVersion=1;phase='failed';failureCode='gpu-partial-offload';updatedAt=((Get-Date).ToUniversalTime().AddSeconds(2).ToString('o'))});[pscustomobject]@{process=[pscustomobject]@{HasExited=$true}}}.GetNewClosure()
 $r=Invoke-Match $w3 $seams
 Check ($r.exitCode -eq 3) 'fresh failed status with gpu-partial-offload: exit 3 through the real wait'
 Check-Started $ctx 'fresh failed status'
@@ -340,7 +346,7 @@ $seams.StartServer={param($r,$a,$f)
     $ctx.starts++;$ctx.active=$true
     # Another run takes the lock after match's pre-check, shows a ready status of its own, and match's own child exits at once.
     $ctx.foreignLock=& $module { param($R) Enter-FastLlmOperation $R } $foreignInstall
-    Set-Status $foreignInstall ([ordered]@{schemaVersion=1;runId=([Guid]::NewGuid().ToString('N'));phase='ready';updatedAt=((Get-Date).ToUniversalTime().AddSeconds(2).ToString('o'))})
+    & $setStatus $foreignInstall ([ordered]@{schemaVersion=1;runId=([Guid]::NewGuid().ToString('N'));phase='ready';updatedAt=((Get-Date).ToUniversalTime().AddSeconds(2).ToString('o'))})
     [pscustomobject]@{process=[pscustomobject]@{HasExited=$true}}}.GetNewClosure()
 try { $r=Invoke-Match $w $seams }
 finally { if($ctx.ContainsKey('foreignLock') -and $null -ne $ctx.foreignLock){$ctx.foreignLock.Dispose()} }
@@ -416,6 +422,7 @@ $matchSourceText=[IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.Match.ps1'
 $startBody=[regex]::Match($matchSourceText,'(?s)function Start-FastLlmMatchServer \{.*?\r?\n\}\r?\n')
 Check ($startBody.Success -and $startBody.Value.Contains('Get-FastLlmMatchChildArguments') -and -not $startBody.Value.Contains("'-IgnoreUserSettings'")) 'Start-FastLlmMatchServer builds its arguments only through Get-FastLlmMatchChildArguments (no second copy of the list)'
 function Invoke-EndToEnd([string]$Name,[string]$Mode,[bool]$SpillOk,[int]$ExpectedExit){
+    $module=$module;$helperPath=$helperPath   # locals, so the closures below keep them
     $w=New-World ('e2e-' + $Name);$ctx=New-Ctx;$seams=New-Seams $ctx
     [IO.File]::WriteAllText((Join-Path $w.install 'settings.json'),'{"schemaVersion":1,"serverPort":9191,"thinking":"off","kvContextProfile":"long","kvSlots":2}')
     [IO.File]::WriteAllBytes((Join-Path $w.install 'api-key.dat'),[byte[]](1,2,3,250,251,252))
