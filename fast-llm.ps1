@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('install', 'plan', 'start', 'doctor', 'models', 'recipes', 'status', 'switch', 'stop', 'update-check', 'update', 'components', 'settings')]
+    [ValidateSet('install', 'plan', 'start', 'match', 'doctor', 'models', 'recipes', 'status', 'switch', 'stop', 'update-check', 'update', 'components', 'settings')]
     [string] $Action = 'start',
 
     [ValidateSet('fast', 'balanced', 'quality')]
@@ -252,6 +252,11 @@ if (-not $InstallRoot) {
     $InstallRoot = Join-Path (Join-Path $localData 'Bitworks') 'FastLLM'
 }
 
+# match runs one pinned test and takes no tuning parameters: the model, context and engine setup are fixed, so a different value would make the line meaningless.
+if ($Action -eq 'match') {
+    $matchRejected = @(@('ModelId', 'Recipe', 'ContextSize', 'Profile', 'VulkanBarMitigation', 'HardwareFile', 'DryRun') | Where-Object { $PSBoundParameters.ContainsKey($_) })
+    if ($matchRejected.Count -gt 0) { throw ('match takes no tuning parameters; remove -' + ($matchRejected -join ', -') + '. Usage: fast-llm.ps1 match [-InstallRoot <folder>] [-OutputPath <new file>] [-LoadTimeoutSeconds <n>]') }
+}
 if ($HardwareFile -and $Action -ne 'plan') {
     throw '-HardwareFile is a development fixture input and is permitted only with the non-executing plan action.'
 }
@@ -284,13 +289,13 @@ if ($Action -eq 'models' -and @(@([bool] $Installed, $PSBoundParameters.Contains
 }
 if ($Action -eq 'models' -and $PSBoundParameters.ContainsKey('Remove') -and [string]::IsNullOrWhiteSpace($Remove)) { throw 'models -Remove needs a model id.' }
 if ($Yes -and $Action -eq 'models' -and -not ($PSBoundParameters.ContainsKey('Remove') -or $RemoveQuarantined)) { throw '-Yes is supported only with models -Remove or -RemoveQuarantined.' }
-if (($Preload -or $PreloadStatus -or $Next -or $PSBoundParameters.ContainsKey('ApprovedModelsPath') -or $PSBoundParameters.ContainsKey('MinFreeGB') -or $PSBoundParameters.ContainsKey('OutputPath')) -and $Action -ne 'models') {
-    throw '-Preload, -PreloadStatus, -Next, -ApprovedModelsPath, -MinFreeGB and -OutputPath are only valid with the models action.'
+if (($Preload -or $PreloadStatus -or $Next -or $PSBoundParameters.ContainsKey('ApprovedModelsPath') -or $PSBoundParameters.ContainsKey('MinFreeGB') -or ($PSBoundParameters.ContainsKey('OutputPath') -and $Action -ne 'match')) -and $Action -ne 'models') {
+    throw '-Preload, -PreloadStatus, -Next, -ApprovedModelsPath, -MinFreeGB and -OutputPath are only valid with the models action (-OutputPath also with match).'
 }
 if ($Preload -and $PreloadStatus) { throw '-Preload and -PreloadStatus cannot be combined.' }
 if ($Preload -and [string]::IsNullOrWhiteSpace($ApprovedModelsPath)) { throw '-Preload requires -ApprovedModelsPath; no licence is accepted without an approved list.' }
 if ($Next -and -not $Preload) { throw '-Next is supported only with models -Preload.' }
-if (($PSBoundParameters.ContainsKey('ApprovedModelsPath') -or $PSBoundParameters.ContainsKey('MinFreeGB') -or $PSBoundParameters.ContainsKey('OutputPath')) -and -not ($Preload -or $PreloadStatus)) {
+if (($PSBoundParameters.ContainsKey('ApprovedModelsPath') -or $PSBoundParameters.ContainsKey('MinFreeGB') -or ($PSBoundParameters.ContainsKey('OutputPath') -and $Action -ne 'match')) -and -not ($Preload -or $PreloadStatus)) {
     throw '-ApprovedModelsPath, -MinFreeGB and -OutputPath are supported only with models -Preload or -PreloadStatus.'
 }
 if ($PSBoundParameters.ContainsKey('OutputPath') -and [string]::IsNullOrWhiteSpace($OutputPath)) { throw '-OutputPath needs a file path.' }
@@ -906,6 +911,13 @@ try {
             elseif ([string]$updateResult.status -cne 'installed') { $updateExit = 1 }
             else { $updateExit = 0 }
             if ($updateExit -ne 0) { exit $updateExit }
+        }
+        'match' {
+            # The pinned speed test: it starts and stops its own child server, so this process takes no operation lock (the child start does).
+            $matchResult = Invoke-FastLlmMatch -InstallRoot $InstallRoot -AppRoot $PSScriptRoot -CatalogPath $catalogPath -OutputPath $OutputPath -LoadTimeoutSeconds $LoadTimeoutSeconds
+            Write-Output ([string] $matchResult.line)
+            foreach ($matchExtraLine in @($matchResult.extraLines)) { Write-Output ([string] $matchExtraLine) }
+            exit ([int] $matchResult.exitCode)
         }
         'stop' { Request-FastLlmStop -InstallRoot $InstallRoot }
         'switch' {

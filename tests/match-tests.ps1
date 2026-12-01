@@ -359,5 +359,43 @@ $e2eStatus=Read-FastLlmJson (Join-Path $temp 'e2e-partial-offload/state/status.j
 Check ([string]$e2eStatus.failureCode -ceq 'gpu-partial-offload') 'end to end partial offload: the real child recorded failureCode gpu-partial-offload in status.json'
 $r=Invoke-EndToEnd 'spill-unknown' 'ok' $false 3
 
+# ======================= Task 4: the CLI action (a real child process, no seams) =======================
+$pwshExe=(Get-Process -Id $PID).Path
+$cliScript=Join-Path $root 'fast-llm.ps1'
+function Invoke-Cli([string[]]$Arguments){
+    $output=& $pwshExe -NoLogo -NoProfile -NonInteractive -File $cliScript @Arguments 2>&1 | Out-String
+    return [pscustomobject]@{exit=$LASTEXITCODE;out=$output}
+}
+$cli=Invoke-Cli @('match','-InstallRoot',(Join-Path $temp 'cli-usage'),'-ContextSize','8192')
+Check ($cli.exit -ne 0 -and $cli.out -match 'no tuning parameters' -and $cli.out -match 'ContextSize') 'cli: match -ContextSize is a usage error naming the parameter'
+$cli=Invoke-Cli @('match','-InstallRoot',(Join-Path $temp 'cli-usage'),'-ModelId','x','-Profile','fast','-DryRun')
+Check ($cli.exit -ne 0 -and $cli.out -match 'ModelId' -and $cli.out -match 'Profile' -and $cli.out -match 'DryRun') 'cli: match rejects -ModelId, -Profile and -DryRun together, naming each'
+Check (-not (Test-Path -LiteralPath (Join-Path $temp 'cli-usage'))) 'cli: a usage error creates nothing'
+$cliRoot=Join-Path $temp 'cli-existing'
+[void][IO.Directory]::CreateDirectory($cliRoot)
+$cliOut=Join-Path $temp 'cli-existing-out.json'
+[IO.File]::WriteAllText($cliOut,'untouched')
+$beforeOut=(Get-FileHash -LiteralPath $cliOut -Algorithm SHA256).Hash
+$cli=Invoke-Cli @('match','-InstallRoot',$cliRoot,'-OutputPath',$cliOut)
+Check ($cli.exit -eq 2 -and (Get-FileHash -LiteralPath $cliOut -Algorithm SHA256).Hash -ceq $beforeOut) 'cli: match -OutputPath <existing file> exits 2 and leaves the file untouched'
+# End to end with no seams on an empty install root: refused, nothing created, nothing downloaded.
+$cliEmpty=Join-Path $temp 'cli-empty'
+[void][IO.Directory]::CreateDirectory($cliEmpty)
+[IO.File]::WriteAllText((Join-Path $cliEmpty 'settings.json'),'{"schemaVersion":1,"serverPort":9191}')
+$cliScratch=Join-Path $temp 'cli-scratch';[void][IO.Directory]::CreateDirectory($cliScratch)
+$savedTemp=@{};foreach($n in @('TMPDIR','TEMP','TMP')){$savedTemp[$n]=[Environment]::GetEnvironmentVariable($n);[Environment]::SetEnvironmentVariable($n,$cliScratch)}
+$rootBefore=Get-Snapshot $cliEmpty;$scratchBefore=Get-Snapshot $cliScratch -NamesOnly
+try { $cli=Invoke-Cli @('match','-InstallRoot',$cliEmpty) }
+finally { foreach($n in $savedTemp.Keys){[Environment]::SetEnvironmentVariable($n,$savedTemp[$n])} }
+$rootAfter=Get-Snapshot $cliEmpty;$scratchAfter=Get-Snapshot $cliScratch -NamesOnly
+Check ($cli.exit -eq 2) "cli: match on an empty install root exits 2 (got $($cli.exit): $($cli.out))"
+if(Test-PortClosed 8080){ Check ($cli.out -match 'install first') 'cli: the refusal says to run install first' }
+else { Write-Host 'SKIP: the pinned port 8080 is in use on this machine, so the refusal is the port refusal' }
+Check (-not (Test-Path -LiteralPath (Join-Path $cliEmpty 'match')) -and -not (Test-Path -LiteralPath (Join-Path $cliEmpty 'models')) -and -not (Test-Path -LiteralPath (Join-Path $cliEmpty 'engines'))) 'cli: no match, models or engines folder appeared'
+$cliDiff=Get-SnapshotDiff $rootBefore $rootAfter
+Check ($cliDiff.changed.Count -eq 0 -and $cliDiff.removed.Count -eq 0 -and $rootAfter['settings.json'] -ceq $rootBefore['settings.json']) 'cli: the install root is byte-identical (settings.json included) after the refusal'
+$cliScratchDiff=Get-SnapshotDiff $scratchBefore $scratchAfter
+Check ($cliScratchDiff.changed.Count -eq 0 -and $cliScratchDiff.removed.Count -eq 0) 'cli: the temp folder is unchanged'
+
 Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "match-tests: $count checks passed"
