@@ -1,0 +1,41 @@
+{
+  "note": "TEMP: constructed from src/FastLlm.Benchmark.ps1 field construction (lines 1946 summary, 2023-2039 result block, 1675-1701 recipeDriverEvidence, 1210-1250 pciLinkEvidence current/max, 1494-1520 metric statistics, 1598-1620 telemetry perSample); to be replaced by a trimmed real result before merge. Constructed, not recorded: only the fields the match summary reads, plus decoys.",
+  "schemaVersion": 1,
+  "resultKind": "native-windows-api-benchmark-not-full-qualification",
+  "modelId": "qwen3.5-9b-q4-k-m",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "recipe": {
+    "adapters": [
+      { "device": "Vulkan0", "name": "Example Radeon GPU", "vramMiB": 24560, "driverVersion": "26.11.2" }
+    ]
+  },
+  "summary": [
+    {
+      "promptTokens": 4096,
+      "generation": { "count": 5, "median": 99.9, "minimum": 99.0, "maximum": 100.5, "p95": 100.5, "p95Caution": true },
+      "prefill": { "count": 5, "median": 900.0, "minimum": 890.0, "maximum": 910.0, "p95": 910.0, "p95Caution": true }
+    },
+    {
+      "promptTokens": 512,
+      "generation": { "count": 5, "median": 41.3, "minimum": 40.1, "maximum": 42.0, "p95": 42.0, "p95Caution": true },
+      "prefill": { "count": 5, "median": 1500.0, "minimum": 1490.0, "maximum": 1510.0, "p95": 1510.0, "p95Caution": true }
+    }
+  ],
+  "gpuMemoryCheck": { "state": "ok", "label": "GPU-only confirmed", "checks": [] },
+  "recipeDriverEvidence": { "status": "filled", "reason": null, "source": "setupapi-device-property+adlx-cross-check", "value": "26.11.2" },
+  "pciLinkEvidence": {
+    "status": "captured",
+    "reason": null,
+    "provenance": "setupapi-root-port-link",
+    "current": { "width": 16, "speed": "Gen4 16GT/s", "generation": 4, "widthReason": null, "speedReason": null },
+    "max": { "width": 16, "speed": "Gen4 16GT/s", "generation": 4, "widthReason": null, "speedReason": null }
+  },
+  "telemetry": {
+    "status": "captured",
+    "reason": null,
+    "perSample": [
+      { "requestedPromptTokens": 512, "repetition": 1, "rowCount": 8, "metrics": { "gpuTemperatureC": { "count": 8, "minimum": 66.0, "median": 70.0, "maximum": 72.0, "mean": 69.5, "unavailableCount": 0 }, "gpuHotspotTemperatureC": { "count": 8, "minimum": 80.0, "median": 85.0, "maximum": 99.0, "mean": 85.0, "unavailableCount": 0 } } },
+      { "requestedPromptTokens": 512, "repetition": 2, "rowCount": 8, "metrics": { "gpuTemperatureC": { "count": 8, "minimum": 70.0, "median": 73.0, "maximum": 74.0, "mean": 72.5, "unavailableCount": 0 }, "gpuHotspotTemperatureC": { "count": 8, "minimum": 80.0, "median": 86.0, "maximum": 99.0, "mean": 86.0, "unavailableCount": 0 } } }
+    ]
+  }
+}

@@ -23,6 +23,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'FastLlm.DriverGuidance.ps1')
 . (Join-Path $PSScriptRoot 'FastLlm.DriverGuidanceView.ps1')
 . (Join-Path $PSScriptRoot 'FastLlm.PrerequisiteDiagnostics.ps1')
+. (Join-Path $PSScriptRoot 'FastLlm.Match.ps1')
 
 function Get-FastLlmRequiredProperty {
     param(
