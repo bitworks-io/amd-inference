@@ -340,12 +340,17 @@ function Get-Snapshot([string]$Dir,[switch]$NamesOnly){
     }
     return $map
 }
+function Get-AppSnapshot([string]$Dir){
+    $map=Get-Snapshot $Dir
+    foreach($k in @($map.Keys)){if($k -match '^\.git(/|$)'){$map.Remove($k)}}
+    return $map
+}
 function Get-SnapshotDiff($Before,$After){
     $changed=@();foreach($k in $After.Keys){if(-not $Before.ContainsKey($k) -or $Before[$k] -cne $After[$k]){$changed+=$k}}
     $removed=@();foreach($k in $Before.Keys){if(-not $After.ContainsKey($k)){$removed+=$k}}
     return [pscustomobject]@{changed=@($changed);removed=@($removed)}
 }
-$allowed=@('^state/status\.json$','^state/operation\.lock$','^state/logs/run-[^/]*\.jsonl$','^state/stop-','^state/benchmark\.lock$','^state/[^/]*-cache\.json$','^state/[^/]*\.last-ready\.json$','^match/match-[^/]+/.+$')
+$allowed=@('^state/status\.json$','^state/operation\.lock$','^state/logs/run-[^/]*\.jsonl$','^state/stop-','^state/benchmark\.lock$','^state/[^/]*-cache\.json$','^match/match-[^/]+/.+$')
 function Test-Allowed([string]$Rel){foreach($pattern in $allowed){if($Rel -match $pattern){return $true}};return $false}
 function Get-FreePort{$l=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,0);$l.Start();$p=$l.LocalEndpoint.Port;$l.Stop();$p}
 function Test-PortClosed([int]$Port){$probe=New-Object Net.Sockets.TcpClient;try{$probe.Connect('127.0.0.1',$Port);return $false}catch{return $true}finally{$probe.Dispose()}}
@@ -374,10 +379,10 @@ function Invoke-EndToEnd([string]$Name,[string]$Mode,[bool]$SpillOk,[int]$Expect
         if($SpillOk -and [string]$res.outcome -ceq 'ready'){ $res.status | Add-Member -NotePropertyName spillCheck -NotePropertyValue ([pscustomobject]@{state='ok'}) -Force }
         $res}.GetNewClosure()
     $savedTemp=@{};foreach($n in @('TMPDIR','TEMP','TMP')){$savedTemp[$n]=[Environment]::GetEnvironmentVariable($n);[Environment]::SetEnvironmentVariable($n,$scratch)}
-    $installBefore=Get-Snapshot $installRoot;$scratchBefore=Get-Snapshot $scratch -NamesOnly
+    $installBefore=Get-Snapshot $installRoot;$scratchBefore=Get-Snapshot $scratch -NamesOnly;$appBefore=Get-Snapshot $w.app
     try { $r=Invoke-Match $w $seams $true '' $catalogPath 90 }
     finally { foreach($n in $savedTemp.Keys){[Environment]::SetEnvironmentVariable($n,$savedTemp[$n])} }
-    $installAfter=Get-Snapshot $installRoot;$scratchAfter=Get-Snapshot $scratch -NamesOnly
+    $installAfter=Get-Snapshot $installRoot;$scratchAfter=Get-Snapshot $scratch -NamesOnly;$appAfter=Get-Snapshot $w.app
     Check ($r.exitCode -eq $ExpectedExit) "end to end $Name`: exit $ExpectedExit (got $($r.exitCode): $($r.line))"
     Check ($ctx.starts -eq 1 -and $null -ne $ctx.handle -and $null -eq (Get-Process -Id $ctx.childPid -ErrorAction SilentlyContinue)) "end to end $Name`: the child process is gone"
     Check (Test-PortClosed $port) "end to end $Name`: the mock server's port is closed (the mock server process is gone)"
@@ -390,6 +395,8 @@ function Invoke-EndToEnd([string]$Name,[string]$Mode,[bool]$SpillOk,[int]$Expect
     $scratchDiff=Get-SnapshotDiff $scratchBefore $scratchAfter
     Check ($scratchDiff.changed.Count -eq 0 -and $scratchDiff.removed.Count -eq 0) "end to end $Name`: nothing appeared in the temp folder (changed: $($scratchDiff.changed -join ', '))"
     Check (Test-Path -LiteralPath (Join-Path $installRoot 'state/status.json')) "end to end $Name`: the supervisor really ran (status.json exists)"
+    $appDiff=Get-SnapshotDiff $appBefore $appAfter
+    Check ($appDiff.changed.Count -eq 0 -and $appDiff.removed.Count -eq 0) "end to end $Name`: the app root is unchanged (changed: $($appDiff.changed -join ', '))"
     return $r
 }
 $r=Invoke-EndToEnd 'success' 'ok' $true 0
@@ -424,10 +431,10 @@ $cliEmpty=Join-Path $temp 'cli-empty'
 [IO.File]::WriteAllText((Join-Path $cliEmpty 'settings.json'),'{"schemaVersion":1,"serverPort":9191}')
 $cliScratch=Join-Path $temp 'cli-scratch';[void][IO.Directory]::CreateDirectory($cliScratch)
 $savedTemp=@{};foreach($n in @('TMPDIR','TEMP','TMP')){$savedTemp[$n]=[Environment]::GetEnvironmentVariable($n);[Environment]::SetEnvironmentVariable($n,$cliScratch)}
-$rootBefore=Get-Snapshot $cliEmpty;$scratchBefore=Get-Snapshot $cliScratch -NamesOnly
+$rootBefore=Get-Snapshot $cliEmpty;$scratchBefore=Get-Snapshot $cliScratch -NamesOnly;$cliAppBefore=Get-AppSnapshot $root
 try { $cli=Invoke-Cli @('match','-InstallRoot',$cliEmpty) }
 finally { foreach($n in $savedTemp.Keys){[Environment]::SetEnvironmentVariable($n,$savedTemp[$n])} }
-$rootAfter=Get-Snapshot $cliEmpty;$scratchAfter=Get-Snapshot $cliScratch -NamesOnly
+$rootAfter=Get-Snapshot $cliEmpty;$scratchAfter=Get-Snapshot $cliScratch -NamesOnly;$cliAppAfter=Get-AppSnapshot $root
 Check ($cli.exit -eq 2) "cli: match on an empty install root exits 2 (got $($cli.exit): $($cli.out))"
 if(Test-PortClosed 8080){ Check ($cli.out -match 'install first') 'cli: the refusal says to run install first' }
 else { Write-Host 'SKIP: the pinned port 8080 is in use on this machine, so the refusal is the port refusal' }
@@ -436,6 +443,8 @@ $cliDiff=Get-SnapshotDiff $rootBefore $rootAfter
 Check ($cliDiff.changed.Count -eq 0 -and $cliDiff.removed.Count -eq 0 -and $rootAfter['settings.json'] -ceq $rootBefore['settings.json']) 'cli: the install root is byte-identical (settings.json included) after the refusal'
 $cliScratchDiff=Get-SnapshotDiff $scratchBefore $scratchAfter
 Check ($cliScratchDiff.changed.Count -eq 0 -and $cliScratchDiff.removed.Count -eq 0) 'cli: the temp folder is unchanged'
+$cliAppDiff=Get-SnapshotDiff $cliAppBefore $cliAppAfter
+Check ($cliAppDiff.changed.Count -eq 0 -and $cliAppDiff.removed.Count -eq 0) "cli: the app root (this checkout, .git aside) is unchanged after the refusal (changed: $($cliAppDiff.changed -join ', '))"
 
 Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "match-tests: $count checks passed"

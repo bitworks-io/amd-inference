@@ -155,8 +155,8 @@ The test string is `fastllm:<app version or unknown>|b<engine build>|<model id>~
 | Code | Meaning |
 |---|---|
 | 0 | Comparable: the line is printed. |
-| 1 | Any other failure (a server that never became ready, a benchmark failure, no median of 5). |
-| 2 | Refused before anything was measured: a server or `llama-server` process already running, the port in use, an administrator token, `-OutputPath` already exists or its folder is missing, the engine, model or licence receipt missing, a hash mismatch, the wrong engine, a non-loopback host. |
+| 1 | Any other failure (a server that never became ready, a benchmark failure, no median of 5). An elevated (administrator) run also exits 1: the command line refuses it before `match` starts. |
+| 2 | Refused before anything was measured: a server or `llama-server` process already running, the port in use, `-OutputPath` already exists or its folder is missing, the engine, model or licence receipt missing, a hash mismatch, the wrong engine, a non-loopback host. |
 | 3 | Not comparable: the model did not fit in GPU memory (a reduced-layer fit, spilled memory, a spill check that could not run, too little free VRAM). The line is "NOT COMPARABLE: the model did not fit in GPU memory. Close other apps using the GPU and try again." |
 | 4 | A number is printed but it is not comparable because Resizable BAR and/or the app version is unknown. The line starts with `NOT COMPARABLE: <field> unknown | `. |
 
