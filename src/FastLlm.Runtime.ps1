@@ -679,7 +679,7 @@ function Set-FastLlmSwitchOutcome {
 # A placement refusal with a typed code (Data['FastLlmFailureCode']); the message is unchanged. The CLI's top-level catch records the code in status.json.
 function New-FastLlmPlacementFailure {
     param([string] $Message, [string] $Code)
-    $failure = New-Object -TypeName System.InvalidOperationException -ArgumentList $Message
+    $failure = New-Object -TypeName System.Management.Automation.RuntimeException -ArgumentList $Message
     $failure.Data['FastLlmFailureCode'] = $Code
     return $failure
 }

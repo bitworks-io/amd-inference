@@ -98,6 +98,8 @@ function Invoke-Match($World,[hashtable]$Seams,[bool]$Allow=$true,[string]$Outpu
     try { return (& $module { param($R,$A,$C,$O,$T) Invoke-FastLlmMatch -InstallRoot $R -AppRoot $A -CatalogPath $C -OutputPath $O -LoadTimeoutSeconds $T } $World.install $World.app $Catalog $OutputPath $Timeout) }
     finally { & $module { $script:FastLlmMatchSeams=@{};$script:FastLlmMatchAllowSeams=$false } }
 }
+# The producer writes its result document to -OutputPath; the seams do the same, and match reads that file back.
+function Write-Result([string]$Path,$Result){[IO.File]::WriteAllText($Path,($Result|ConvertTo-Json -Depth 16))}
 function New-Seams([hashtable]$Ctx){
     $ctx=$Ctx
     $s=@{}
@@ -114,7 +116,7 @@ function New-Seams([hashtable]$Ctx){
     $s.StartServer={param($r,$a,$f) $ctx.starts++;$ctx.active=$true;[pscustomobject]@{process=[pscustomobject]@{HasExited=$false}}}.GetNewClosure()
     $s.WaitReady={param($r,$h,$t,$since) [pscustomobject]@{outcome='ready';status=[pscustomobject]@{phase='ready';active=$true;spillCheck=[pscustomobject]@{state='ok'};recipe=[pscustomobject]@{adapters=@([pscustomobject]@{name='Example Radeon GPU'})}}}}.GetNewClosure()
     $s.StopServer={param($r,$h,$w) $ctx.stops++;$ctx.active=$false;$false}.GetNewClosure()
-    $s.Benchmark={param($a) $ctx.benchArgs=$a;$res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');[IO.File]::WriteAllText($a.OutputPath,'{}');$res}.GetNewClosure()
+    $s.Benchmark={param($a) $ctx.benchArgs=$a;$res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');Write-Result $a.OutputPath $res}.GetNewClosure()
     $s.RebarDetection={param($n) [pscustomobject]@{classification='rebar-on'}}.GetNewClosure()
     return $s
 }
@@ -222,9 +224,11 @@ $null=Test-Started 'spill-block-unknown-state' { param($s,$c) $s.WaitReady={para
 function New-SpillFailure{ $e=New-Object InvalidOperationException('spilled');$e.Data['fastllmFailureReason']='gpu-memory-spill';$e }
 $spillFailure=New-SpillFailure
 $null=Test-Started 'benchmark-spill' { param($s,$c) $s.Benchmark={param($a) throw $spillFailure}.GetNewClosure() } 3
+$null=Test-Started 'benchmark-stray-output' { param($s,$c) $inner=$s.Benchmark;$s.Benchmark={param($a) 'stray text';42;& $inner $a}.GetNewClosure() } 0
+$null=Test-Started 'benchmark-no-result-file' { param($s,$c) $s.Benchmark={param($a) $null} } 1
 $null=Test-Started 'benchmark-other-failure' { param($s,$c) $s.Benchmark={param($a) throw 'boom'} } 1
-$null=Test-Started 'benchmark-check-unknown' { param($s,$c) $s.Benchmark={param($a) $res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');$res.gpuMemoryCheck.state='unknown';$res} } 3
-$null=Test-Started 'no-median' { param($s,$c) $s.Benchmark={param($a) $res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');$res.summary[1].generation.count=4;$res} } 1
+$null=Test-Started 'benchmark-check-unknown' { param($s,$c) $s.Benchmark={param($a) $res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');$res.gpuMemoryCheck.state='unknown';Write-Result $a.OutputPath $res} } 3
+$null=Test-Started 'no-median' { param($s,$c) $s.Benchmark={param($a) $res=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/match-benchmark-result.TEMP-constructed.json');$res.summary[1].generation.count=4;Write-Result $a.OutputPath $res} } 1
 $r=Test-Started 'rebar-unknown' { param($s,$c) $s.RebarDetection={param($n) [pscustomobject]@{classification='unknown'}} } 4
 Check ($r.line -ceq ('NOT COMPARABLE: rebar unknown | FastLLM match 41.3 tok/s (median of 5) | fastllm:2026.12.1.1|b10698|qwen3.5-9b-q4-k-m~03b74727a860@16384x1|rebar-unknown | driver 26.11.2 | PCIe 4.0 x16 of 4.0 x16 | peak 74 '+$degree+'C')) 'rebar unknown: the prefixed line'
 $r=Test-Started 'rebar-probe-throws' { param($s,$c) $s.RebarDetection={param($n) throw 'probe'} } 4 'NOT COMPARABLE: rebar unknown | *'
@@ -258,6 +262,42 @@ $seams.StartServer={param($r,$a,$f) $ctx.starts++;$ctx.active=$true;Set-Status $
 $r=Invoke-Match $w3 $seams
 Check ($r.exitCode -eq 3) 'fresh failed status with gpu-partial-offload: exit 3 through the real wait'
 Check-Started $ctx 'fresh failed status'
+
+# ---- the production version lookup (no InstalledRelease seam): RELEASE.json beside the scripts ----
+$w=New-World 'release-ok';$ctx=New-Ctx;$seams=New-Seams $ctx;$seams.Remove('InstalledRelease')
+[IO.File]::WriteAllText((Join-Path $w.app 'RELEASE.json'),'{"version":"2026.12.01.1","channel":"stable"}')
+$r=Invoke-Match $w $seams
+Check ($r.exitCode -eq 0 -and $r.line -ceq $goldenSuccess.Replace('fastllm:2026.12.1.1|','fastllm:2026.12.01.1|')) 'release: a valid RELEASE.json (read by the real lookup, no seam; the update code requires two-digit month and day) gives the version and exit 0'
+[IO.File]::WriteAllText((Join-Path $w.app 'RELEASE.json'),'{"version":"2026.12.1.1"}')
+$w=New-World 'release-short';$ctx=New-Ctx;$seams=New-Seams $ctx;$seams.Remove('InstalledRelease')
+[IO.File]::WriteAllText((Join-Path $w.app 'RELEASE.json'),'{"version":"2026.12.1.1"}')
+$r=Invoke-Match $w $seams
+Check ($r.exitCode -eq 4) 'release: a version the update code would not accept (one-digit day) is unknown (exit 4)'
+$w=New-World 'release-none';$ctx=New-Ctx;$seams=New-Seams $ctx;$seams.Remove('InstalledRelease')
+$r=Invoke-Match $w $seams
+Check ($r.exitCode -eq 4 -and $r.line -like 'NOT COMPARABLE: version unknown | *' -and $r.line -like '*fastllm:unknown|*') 'release: no RELEASE.json gives version unknown and exit 4'
+$w=New-World 'release-bad';$ctx=New-Ctx;$seams=New-Seams $ctx;$seams.Remove('InstalledRelease')
+[IO.File]::WriteAllText((Join-Path $w.app 'RELEASE.json'),'{"version":"not-a-version"}')
+$r=Invoke-Match $w $seams
+Check ($r.exitCode -eq 4 -and $r.line -like 'NOT COMPARABLE: version unknown | *') 'release: a malformed version gives version unknown and exit 4'
+
+# ---- review focus 5: never touch another run's server (real wait and real stop) ----
+$w=New-World 'foreign';$ctx=New-Ctx;$seams=New-Seams $ctx
+$seams.Remove('GetStatus');$seams.Remove('WaitReady');$seams.Remove('StopServer')
+$foreignInstall=$w.install
+$foreignLock=$null
+$seams.StartServer={param($r,$a,$f)
+    $ctx.starts++;$ctx.active=$true
+    # Another run takes the lock after match's pre-check, shows a ready status of its own, and match's own child exits at once.
+    $ctx.foreignLock=& $module { param($R) Enter-FastLlmOperation $R } $foreignInstall
+    Set-Status $foreignInstall ([ordered]@{schemaVersion=1;runId=([Guid]::NewGuid().ToString('N'));phase='ready';updatedAt=((Get-Date).ToUniversalTime().AddSeconds(2).ToString('o'))})
+    [pscustomobject]@{process=[pscustomobject]@{HasExited=$true}}}.GetNewClosure()
+try { $r=Invoke-Match $w $seams }
+finally { if($ctx.ContainsKey('foreignLock') -and $null -ne $ctx.foreignLock){$ctx.foreignLock.Dispose()} }
+Check ($r.exitCode -eq 1) 'foreign run: a ready server whose child has already exited is not benchmarked (exit 1)'
+Check (@(Get-ChildItem -LiteralPath (Join-Path $w.install 'state') -Filter 'stop-*' -Force -ErrorAction SilentlyContinue).Count -eq 0) 'foreign run: match never asked the other run to stop (no stop-<runId> file)'
+$foreignDoc=Read-FastLlmJson (Join-Path (@(Get-ChildItem -LiteralPath (Join-Path $w.install 'match') -Directory)[0].FullName) 'match.json')
+Check (@($foreignDoc.notes) -contains 'another run is active; it was not stopped') 'foreign run: the document notes that another run was left alone'
 
 # ---- emitter and consumer agree on the not-comparable failure codes ----
 $emitted=@()
@@ -329,8 +369,8 @@ function Invoke-EndToEnd([string]$Name,[string]$Mode,[bool]$SpillOk,[int]$Expect
             [pscustomobject]@{host=$child;process=$child.Process;outputPath=(Join-Path $F 'server.output.txt')}
         } $r $f $port $Mode $helperPath
         $ctx.handle=$h;$ctx.childPid=[int]$h.process.Id;$h}.GetNewClosure()
-    $seams.WaitReady={param($r,$h,$t,$since)
-        $res=& $module { param($R,$H,$T,$S) Wait-FastLlmMatchReady -InstallRoot $R -Handle $H -TimeoutSeconds $T -Since $S } $r $h $t $since
+    $seams.WaitReady={param($r,$h,$t,$since,$pre)
+        $res=& $module { param($R,$H,$T,$S,$P) Wait-FastLlmMatchReady -InstallRoot $R -Handle $H -TimeoutSeconds $T -Since $S -PreRunId $P } $r $h $t $since $pre
         if($SpillOk -and [string]$res.outcome -ceq 'ready'){ $res.status | Add-Member -NotePropertyName spillCheck -NotePropertyValue ([pscustomobject]@{state='ok'}) -Force }
         $res}.GetNewClosure()
     $savedTemp=@{};foreach($n in @('TMPDIR','TEMP','TMP')){$savedTemp[$n]=[Environment]::GetEnvironmentVariable($n);[Environment]::SetEnvironmentVariable($n,$scratch)}

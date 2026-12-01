@@ -147,6 +147,7 @@ $script:FastLlmMatchNotComparableFailureCodes = @('gpu-partial-offload', 'gpu-of
 # Hardware, Plan, HashFile, StartServer, WaitReady, StopServer, Benchmark, RebarDetection, Now. Any seam set without the allow flag refuses.
 $script:FastLlmMatchSeams = @{}
 $script:FastLlmMatchAllowSeams = $false
+$script:FastLlmMatchStopNote = $null
 
 function Get-FastLlmMatchSeam {
     param([string] $Name)
@@ -165,17 +166,34 @@ function Test-FastLlmMatchElevated {
     return [bool] $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-# A status written at or after $Since belongs to this run; an older one (an earlier run's failed or interrupted document) does not.
+# A status belongs to this run when it carries a runId other than the one that was there before the start, or (without that) was written at or after
+# $Since. An older failed or interrupted document is never taken for this run's result.
 function Test-FastLlmMatchStatusFresh {
-    param($Status, [DateTime] $Since)
+    param($Status, [DateTime] $Since, [string] $PreRunId = '')
     if ($null -eq $Status) { return $false }
+    $runId = [string] (Get-FastLlmBenchmarkProperty $Status 'runId')
+    if ($runId -and $runId -cne $PreRunId) { return $true }
     $updated = Get-FastLlmBenchmarkProperty $Status 'updatedAt'
     if ($null -eq $updated) { return $false }
     $parsed = [DateTime]::MinValue
-    $text = [string] $updated
     if ($updated -is [DateTime]) { $parsed = $updated.ToUniversalTime() }
-    elseif (-not [DateTime]::TryParse($text, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal, [ref] $parsed)) { return $false }
+    elseif (-not [DateTime]::TryParse([string] $updated, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal, [ref] $parsed)) { return $false }
     return ($parsed -ge $Since.ToUniversalTime().AddSeconds(-1))
+}
+
+# The installed version, from RELEASE.json beside the scripts (the same file and version form the update code reads; that code is not part of the
+# module, so it is not called here). $null when there is no readable, well-formed release record.
+function Read-FastLlmMatchRelease {
+    param([string] $AppRoot)
+    try {
+        $path = Join-Path $AppRoot 'RELEASE.json'
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+        $document = Read-FastLlmJson -Path $path -MaxBytes 65536
+        $version = [string] (Get-FastLlmBenchmarkProperty $document 'version')
+        if ($version -cnotmatch '^\d{4}\.\d{2}\.\d{2}\.[1-9]\d{0,3}$') { return $null }
+        return [pscustomobject]@{ version = $version }
+    }
+    catch { return $null }
 }
 
 # Production StartServer: the SAME host executable runs a child "fast-llm.ps1 start" with fixed per-run arguments, in a kill-on-close job.
@@ -198,7 +216,7 @@ function Start-FastLlmMatchServer {
 # Polls the status every 500 ms. Returns { outcome = ready | failed | exited | timeout; status }. A failed or interrupted status that this
 # child did not write (older than the start) is never taken for its result.
 function Wait-FastLlmMatchReady {
-    param([string] $InstallRoot, $Handle, [int] $TimeoutSeconds, [DateTime] $Since)
+    param([string] $InstallRoot, $Handle, [int] $TimeoutSeconds, [DateTime] $Since, [string] $PreRunId = '')
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $status = $null
     while ($true) {
@@ -206,8 +224,9 @@ function Wait-FastLlmMatchReady {
         if ($null -ne $Handle -and $null -ne (Get-FastLlmBenchmarkProperty $Handle 'process')) { $exited = [bool] $Handle.process.HasExited }
         try { $status = Get-FastLlmStatus -InstallRoot $InstallRoot } catch { $status = $null }
         if ($null -ne $status) {
-            $fresh = Test-FastLlmMatchStatusFresh -Status $status -Since $Since
-            if ($fresh -and [bool] $status.active -and [string] $status.phase -ceq 'ready') { return [pscustomobject]@{ outcome = 'ready'; status = $status } }
+            $fresh = Test-FastLlmMatchStatusFresh -Status $status -Since $Since -PreRunId $PreRunId
+            # Ready counts only while this match's own child is alive: a ready server whose child has exited is somebody else's.
+            if ($fresh -and -not $exited -and [bool] $status.active -and [string] $status.phase -ceq 'ready') { return [pscustomobject]@{ outcome = 'ready'; status = $status } }
             # A failed status is final only once the child has exited or released the operation lock: the supervisor writes the failed document with a
             # generic code first and the command line's own catch then rewrites it with the typed failure code, both while the lock is held.
             if ($fresh -and [string] $status.phase -ceq 'failed' -and ($exited -or -not [bool] $status.active)) { return [pscustomobject]@{ outcome = 'failed'; status = $status } }
@@ -223,6 +242,7 @@ function Wait-FastLlmMatchReady {
 function Stop-FastLlmMatchServer {
     param([string] $InstallRoot, $Handle, [int] $WaitSeconds)
     $forced = $false
+    $script:FastLlmMatchStopNote = $null
     $watch = [Diagnostics.Stopwatch]::StartNew()
     while ($true) {
         $exited = $true
@@ -230,6 +250,8 @@ function Stop-FastLlmMatchServer {
         $active = $false
         try { $active = [bool] (Get-FastLlmStatus -InstallRoot $InstallRoot).active } catch { $active = $true }
         if ($exited -and -not $active) { break }
+        # The child is gone but a run is still active: that run is not ours (another start took the lock). It is left alone.
+        if ($exited -and $active) { $script:FastLlmMatchStopNote = 'another run is active; it was not stopped'; break }
         if ($watch.Elapsed.TotalSeconds -ge $WaitSeconds) { $forced = $true; break }
         if ($active) { try { Request-FastLlmStop -InstallRoot $InstallRoot 6>$null } catch { $null = $_ } }
         Start-Sleep -Milliseconds 500
@@ -270,6 +292,7 @@ function Invoke-FastLlmMatch {
     $runFolder = $null
     $handle = $null
     $started = $false
+    $preRunId = ''
     $stopForced = $false
     $rebarState = 'unknown'
     $rebarOffLine = @()
@@ -302,6 +325,7 @@ function Invoke-FastLlmMatch {
         if ($null -eq $outcome) {
             $seam = Get-FastLlmMatchSeam 'GetStatus'
             if ($seam) { $status0 = & $seam $InstallRoot } else { $status0 = Get-FastLlmStatus -InstallRoot $InstallRoot }
+            $preRunId = [string] (Get-FastLlmBenchmarkProperty $status0 'runId')
             if ($null -ne $status0 -and [bool] (Get-FastLlmBenchmarkProperty $status0 'active')) { $outcome = & $refuse 2 'A FastLLM server or operation is already running. Stop it first; match starts its own server.' }
         }
         $catalog = $null
@@ -382,13 +406,13 @@ function Invoke-FastLlmMatch {
             if ($seam) { $handle = & $seam $InstallRoot $AppRoot $runFolder }
             else { $handle = Start-FastLlmMatchServer -InstallRoot $InstallRoot -AppRoot $AppRoot -RunFolder $runFolder -ContextSize $contextSize }
             $seam = Get-FastLlmMatchSeam 'WaitReady'
-            if ($seam) { $waited = & $seam $InstallRoot $handle $LoadTimeoutSeconds $startedAt }
-            else { $waited = Wait-FastLlmMatchReady -InstallRoot $InstallRoot -Handle $handle -TimeoutSeconds $LoadTimeoutSeconds -Since $startedAt }
+            if ($seam) { $waited = & $seam $InstallRoot $handle $LoadTimeoutSeconds $startedAt $preRunId }
+            else { $waited = Wait-FastLlmMatchReady -InstallRoot $InstallRoot -Handle $handle -TimeoutSeconds $LoadTimeoutSeconds -Since $startedAt -PreRunId $preRunId }
             $readyStatus = $waited.status
             if ([string] $waited.outcome -ceq 'timeout') { $outcome = & $refuse 1 "The server did not become ready within $LoadTimeoutSeconds seconds. Nothing was measured." }
             elseif ([string] $waited.outcome -cne 'ready') {
                 $code = ''
-                if (Test-FastLlmMatchStatusFresh -Status $readyStatus -Since $startedAt) { $code = [string] (Get-FastLlmBenchmarkProperty $readyStatus 'failureCode') }
+                if (Test-FastLlmMatchStatusFresh -Status $readyStatus -Since $startedAt -PreRunId $preRunId) { $code = [string] (Get-FastLlmBenchmarkProperty $readyStatus 'failureCode') }
                 if ($code -cin $script:FastLlmMatchNotComparableFailureCodes) { $outcome = & $refuse 3 $script:FastLlmMatchSpillText }
                 elseif ($code -clike 'needs-setup-*' -or $code -ceq 'port-in-use') { $outcome = & $refuse 2 "The server could not start ($code). Run install first, or free the port." }
                 elseif ($code) { $outcome = & $refuse 1 "The server did not start ($code). Nothing was measured." }
@@ -410,15 +434,18 @@ function Invoke-FastLlmMatch {
             $benchArguments = @{ InstallRoot = $InstallRoot; OutputPath = $benchPath; PromptTokens = @($script:FastLlmMatchPromptTokens); GenerationTokens = $script:FastLlmMatchGenerationTokens; Repetitions = $script:FastLlmMatchRepetitions }
             $seam = Get-FastLlmMatchSeam 'Benchmark'
             try {
-                if ($seam) { $benchResult = & $seam $benchArguments }
+                if ($seam) { & $seam $benchArguments | Out-Null }
                 else {
                     # The installed, verified ADLX probe is used when there is one, as tools/benchmark.ps1 does; nothing is downloaded.
                     try {
                         $adlxProbe = Get-FastLlmInstalledToolComponent -Id 'bitworks-adlx-probe' -InstallRoot $InstallRoot -ComponentsPath (Join-Path (Split-Path -Parent $CatalogPath) 'components.json') -ExecutableName 'adlx-identity-vram.exe'
                         if ($adlxProbe) { $benchArguments['AdlxExecutablePath'] = $adlxProbe.path; $benchArguments['AdlxExecutableSha256'] = $adlxProbe.sha256; $benchArguments['AdlxOptional'] = $true }
                     } catch { $null = $_ }
-                    $benchResult = Invoke-FastLlmBenchmark @benchArguments
+                    Invoke-FastLlmBenchmark @benchArguments | Out-Null
                 }
+                # The summary reads the document the producer wrote (never the live return value, which a stray pipeline object could turn into an array).
+                if (Test-Path -LiteralPath $benchPath -PathType Leaf) { $benchResult = Read-FastLlmJson -Path $benchPath }
+                else { throw 'The benchmark wrote no result file.' }
             }
             catch {
                 $reason = [string] $_.Exception.Data['fastllmFailureReason']
@@ -457,6 +484,7 @@ function Invoke-FastLlmMatch {
                 else { $stopForced = Stop-FastLlmMatchServer -InstallRoot $InstallRoot -Handle $handle -WaitSeconds $script:FastLlmMatchStopWaitSeconds }
             } catch { $notes.Add('stop failed'); $stopForced = $true }
             if ($stopForced) { $notes.Add('stopForced') }
+            if ($script:FastLlmMatchStopNote) { $notes.Add([string] $script:FastLlmMatchStopNote); $script:FastLlmMatchStopNote = $null }
         }
     }
 
@@ -466,7 +494,7 @@ function Invoke-FastLlmMatch {
             $unknownFields = @()
             $versionValue = $null
             $seam = Get-FastLlmMatchSeam 'InstalledRelease'
-            if ($seam) { $release = & $seam $AppRoot } else { $release = Read-FastLlmInstalledRelease -AppRoot $AppRoot }
+            if ($seam) { $release = & $seam $AppRoot } else { $release = Read-FastLlmMatchRelease -AppRoot $AppRoot }
             if ($null -ne $release) { $versionValue = [string] (Get-FastLlmBenchmarkProperty $release 'version') }
             if ([string]::IsNullOrWhiteSpace($versionValue)) { $versionValue = $null }
             if ($rebarState -ceq 'unknown') { $unknownFields += 'rebar' }
