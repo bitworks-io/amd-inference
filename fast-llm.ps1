@@ -920,7 +920,7 @@ try {
         }
         'match' {
             # The pinned speed test: it starts and stops its own child server, so this process takes no operation lock (the child start does).
-            $matchResult = Invoke-FastLlmMatch -InstallRoot $InstallRoot -AppRoot $PSScriptRoot -CatalogPath $catalogPath -OutputPath $OutputPath -LoadTimeoutSeconds $LoadTimeoutSeconds
+            $matchResult = Invoke-FastLlmMatch -InstallRoot $InstallRoot -AppRoot $PSScriptRoot -CliPath $PSCommandPath -CatalogPath $catalogPath -OutputPath $OutputPath -LoadTimeoutSeconds $LoadTimeoutSeconds
             Write-Output ([string] $matchResult.line)
             foreach ($matchExtraLine in @($matchResult.extraLines)) { Write-Output ([string] $matchExtraLine) }
             exit ([int] $matchResult.exitCode)

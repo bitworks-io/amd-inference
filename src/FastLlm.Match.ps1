@@ -197,24 +197,25 @@ function Read-FastLlmMatchRelease {
     catch { return $null }
 }
 
-# The child "fast-llm.ps1 start" argument list: the one copy. -NoReadyRecords keeps the test model out of the user's last-ready, device-identity
-# and self-test records.
+# The child "start" argument list: the one copy. -CliPath is the command-line script the user ran (fast-llm.ps1 passes its own $PSCommandPath),
+# so the child runs that same file and the module names no script path. -NoReadyRecords keeps the test model out of the user's last-ready,
+# device-identity and self-test records.
 function Get-FastLlmMatchChildArguments {
-    param([string] $AppRoot, [string] $InstallRoot, [int] $ContextSize)
-    return [string[]] @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', (Join-Path $AppRoot 'fast-llm.ps1'),
+    param([string] $CliPath, [string] $InstallRoot, [int] $ContextSize)
+    return [string[]] @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $CliPath,
         'start', '-InstallRoot', $InstallRoot, '-ModelId', $script:FastLlmMatchModelId, '-ContextSize', ([string] $ContextSize), '-IgnoreUserSettings', '-NoDownload', '-VulkanBarMitigation', 'off', '-Unattended', '-NoReadyRecords')
 }
 
 # Production StartServer: the SAME host executable runs a child "fast-llm.ps1 start" with fixed per-run arguments, in a kill-on-close job.
 # Its output (one combined stream) is kept in memory by the process host and written to the run folder when the server is stopped.
 function Start-FastLlmMatchServer {
-    param([string] $InstallRoot, [string] $AppRoot, [string] $RunFolder, [int] $ContextSize)
+    param([string] $InstallRoot, [string] $CliPath, [string] $RunFolder, [int] $ContextSize)
     Initialize-FastLlmProcessHost
     $child = New-Object Bitworks.FastLlm.ProcessHost
     try {
         $info = New-Object Diagnostics.ProcessStartInfo
         $info.FileName = (Get-Process -Id $PID).Path
-        $info.Arguments = Join-FastLlmProcessArguments (Get-FastLlmMatchChildArguments -AppRoot $AppRoot -InstallRoot $InstallRoot -ContextSize $ContextSize)
+        $info.Arguments = Join-FastLlmProcessArguments (Get-FastLlmMatchChildArguments -CliPath $CliPath -InstallRoot $InstallRoot -ContextSize $ContextSize)
         $child.Start($info)
     }
     catch { $child.Dispose(); throw }
@@ -289,6 +290,8 @@ function Invoke-FastLlmMatch {
     param(
         [Parameter(Mandatory = $true)] [string] $InstallRoot,
         [Parameter(Mandatory = $true)] [string] $AppRoot,
+        # The command-line script the child start runs (fast-llm.ps1 passes its own $PSCommandPath).
+        [Parameter(Mandatory = $true)] [string] $CliPath,
         [Parameter(Mandatory = $true)] [string] $CatalogPath,
         [string] $OutputPath,
         [ValidateRange(10, 1800)] [int] $LoadTimeoutSeconds = 300
@@ -413,8 +416,8 @@ function Invoke-FastLlmMatch {
             $startedAt = $now.ToUniversalTime()
             $started = $true
             $seam = Get-FastLlmMatchSeam 'StartServer'
-            if ($seam) { $handle = & $seam $InstallRoot $AppRoot $runFolder }
-            else { $handle = Start-FastLlmMatchServer -InstallRoot $InstallRoot -AppRoot $AppRoot -RunFolder $runFolder -ContextSize $contextSize }
+            if ($seam) { $handle = & $seam $InstallRoot $CliPath $runFolder }
+            else { $handle = Start-FastLlmMatchServer -InstallRoot $InstallRoot -CliPath $CliPath -RunFolder $runFolder -ContextSize $contextSize }
             $seam = Get-FastLlmMatchSeam 'WaitReady'
             if ($seam) { $waited = & $seam $InstallRoot $handle $LoadTimeoutSeconds $startedAt $preRunId }
             else { $waited = Wait-FastLlmMatchReady -InstallRoot $InstallRoot -Handle $handle -TimeoutSeconds $LoadTimeoutSeconds -Since $startedAt -PreRunId $preRunId }

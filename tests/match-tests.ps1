@@ -95,7 +95,7 @@ function New-World([string]$Name){
 function Test-ActiveSeams { & $module { @($script:FastLlmMatchSeams.Keys).Count } }
 function Invoke-Match($World,[hashtable]$Seams,[bool]$Allow=$true,[string]$OutputPath='',[string]$Catalog=$catalogPath,[int]$Timeout=20){
     & $module { param($S,$A) $script:FastLlmMatchSeams=$S;$script:FastLlmMatchAllowSeams=$A } $Seams $Allow
-    try { return (& $module { param($R,$A,$C,$O,$T) Invoke-FastLlmMatch -InstallRoot $R -AppRoot $A -CatalogPath $C -OutputPath $O -LoadTimeoutSeconds $T } $World.install $World.app $Catalog $OutputPath $Timeout) }
+    try { return (& $module { param($R,$A,$C,$O,$T,$L) Invoke-FastLlmMatch -InstallRoot $R -AppRoot $A -CliPath $L -CatalogPath $C -OutputPath $O -LoadTimeoutSeconds $T } $World.install $World.app $Catalog $OutputPath $Timeout (Join-Path $World.app 'fast-llm.ps1')) }
     finally { & $module { $script:FastLlmMatchSeams=@{};$script:FastLlmMatchAllowSeams=$false } }
 }
 # The producer writes its result document to -OutputPath; the seams do the same, and match reads that file back.
@@ -384,7 +384,11 @@ function Test-Allowed([string]$Rel){foreach($pattern in $allowed){if($Rel -match
 function Get-FreePort{$l=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,0);$l.Start();$p=$l.LocalEndpoint.Port;$l.Stop();$p}
 function Test-PortClosed([int]$Port){$probe=New-Object Net.Sockets.TcpClient;try{$probe.Connect('127.0.0.1',$Port);return $false}catch{return $true}finally{$probe.Dispose()}}
 # ---- match always passes the internal -NoReadyRecords switch, from ONE argument list ----
-$childArgList=@(& $module { Get-FastLlmMatchChildArguments -AppRoot 'APP' -InstallRoot 'INSTALL' -ContextSize 16384 })
+$childArgList=@(& $module { Get-FastLlmMatchChildArguments -CliPath 'CLI-PATH' -InstallRoot 'INSTALL' -ContextSize 16384 })
+$fileAt=[Array]::IndexOf([string[]]$childArgList,'-File')
+Check ($fileAt -ge 0 -and $childArgList[$fileAt+1] -ceq 'CLI-PATH' -and $childArgList[$fileAt+2] -ceq 'start') 'match child arguments: the child runs the given command-line script (-File <CliPath> start)'
+$cliSourceText=[IO.File]::ReadAllText((Join-Path $root 'fast-llm.ps1'))
+Check ($cliSourceText.Contains('Invoke-FastLlmMatch -InstallRoot $InstallRoot -AppRoot $PSScriptRoot -CliPath $PSCommandPath ')) 'fast-llm.ps1 match passes its own script path ($PSCommandPath) as the child start script'
 Check (@($childArgList | Where-Object { $_ -ceq '-NoReadyRecords' }).Count -eq 1) 'match child arguments: -NoReadyRecords appears exactly once'
 foreach($needed in @('start','-IgnoreUserSettings','-NoDownload','-VulkanBarMitigation','off','-Unattended')){ Check ($childArgList -ccontains $needed) "match child arguments: contain $needed" }
 $matchSourceText=[IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.Match.ps1'))
@@ -401,7 +405,7 @@ function Invoke-EndToEnd([string]$Name,[string]$Mode,[bool]$SpillOk,[int]$Expect
     $seams.StartServer={param($r,$a,$f)
         $ctx.starts++
         # The helper gets -NoReadyRecords only when the real child argument list carries it (match's own list is the single source).
-        $childArgs=& $module { param($A,$R,$C) Get-FastLlmMatchChildArguments -AppRoot $A -InstallRoot $R -ContextSize $C } $a $r 16384
+        $childArgs=& $module { param($A,$R,$C) Get-FastLlmMatchChildArguments -CliPath $A -InstallRoot $R -ContextSize $C } $a $r 16384
         $noReady=[bool]($childArgs -ccontains '-NoReadyRecords')
         $h=& $module { param($IR,$F,$Port,$Mode,$Helper,$NoReady)
             Initialize-FastLlmProcessHost
