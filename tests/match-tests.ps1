@@ -496,6 +496,14 @@ function Invoke-Cli([string[]]$Arguments){
     } finally { $ErrorActionPreference=$previous }
     return [pscustomobject]@{exit=$code;out=$output}
 }
+# fast-llm.ps1 refuses every live action under an elevated Windows token before match runs (exit 1, "must run as a standard user"),
+# and the hosted Windows runner is elevated. There the real child is asserted to refuse and to leave everything untouched; the match
+# refusals behind that guard are checked in-process (the -OutputPath one above, the unseamed install-first one below), as in
+# background-saved-serving-tests.ps1. The usage errors are checked before that guard, so they run the same everywhere. The child
+# word-wraps its error text, so whitespace is collapsed before the refusal text is matched.
+$cliElevated=$false
+if($env:OS -eq 'Windows_NT'){ $cliElevated=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
+if($cliElevated){ Write-Host 'INFO: cli child cases: elevated runner: the standard-user refusal is asserted; the match refusals are checked in-process' }
 $cli=Invoke-Cli @('match','-InstallRoot',(Join-Path $temp 'cli-usage'),'-ContextSize','8192')
 Check ($cli.exit -ne 0 -and $cli.out -match 'no tuning parameters' -and $cli.out -match 'ContextSize') 'cli: match -ContextSize is a usage error naming the parameter'
 $cli=Invoke-Cli @('match','-InstallRoot',(Join-Path $temp 'cli-usage'),'-ModelId','x','-Profile','fast','-DryRun')
@@ -507,7 +515,8 @@ $cliOut=Join-Path $temp 'cli-existing-out.json'
 [IO.File]::WriteAllText($cliOut,'untouched')
 $beforeOut=(Get-FileHash -LiteralPath $cliOut -Algorithm SHA256).Hash
 $cli=Invoke-Cli @('match','-InstallRoot',$cliRoot,'-OutputPath',$cliOut)
-Check ($cli.exit -eq 2 -and (Get-FileHash -LiteralPath $cliOut -Algorithm SHA256).Hash -ceq $beforeOut) 'cli: match -OutputPath <existing file> exits 2 and leaves the file untouched'
+if(-not $cliElevated){ Check ($cli.exit -eq 2 -and (Get-FileHash -LiteralPath $cliOut -Algorithm SHA256).Hash -ceq $beforeOut) 'cli: match -OutputPath <existing file> exits 2 and leaves the file untouched' }
+else { Check ($cli.exit -eq 1 -and (($cli.out -replace '\s+',' ') -match 'must run as a standard user') -and (Get-FileHash -LiteralPath $cliOut -Algorithm SHA256).Hash -ceq $beforeOut) "cli (elevated runner): match -OutputPath <existing file> is refused by the standard-user guard (exit 1) and the file is untouched (got $($cli.exit): $($cli.out))" }
 # End to end with no seams on an empty install root: refused, nothing created, nothing downloaded.
 $cliEmpty=Join-Path $temp 'cli-empty'
 [void][IO.Directory]::CreateDirectory($cliEmpty)
@@ -518,9 +527,12 @@ $rootBefore=Get-Snapshot $cliEmpty;$scratchBefore=Get-Snapshot $cliScratch -Name
 try { $cli=Invoke-Cli @('match','-InstallRoot',$cliEmpty) }
 finally { foreach($n in $savedTemp.Keys){[Environment]::SetEnvironmentVariable($n,$savedTemp[$n])} }
 $rootAfter=Get-Snapshot $cliEmpty;$scratchAfter=Get-Snapshot $cliScratch -NamesOnly;$cliAppAfter=Get-AppSnapshot $root
-Check ($cli.exit -eq 2) "cli: match on an empty install root exits 2 (got $($cli.exit): $($cli.out))"
-if(Test-PortClosed 8080){ Check ($cli.out -match 'install first') 'cli: the refusal says to run install first' }
-else { Write-Host 'SKIP: the pinned port 8080 is in use on this machine, so the refusal is the port refusal' }
+if(-not $cliElevated){
+    Check ($cli.exit -eq 2) "cli: match on an empty install root exits 2 (got $($cli.exit): $($cli.out))"
+    if(Test-PortClosed 8080){ Check ($cli.out -match 'install first') 'cli: the refusal says to run install first' }
+    else { Write-Host 'SKIP: the pinned port 8080 is in use on this machine, so the refusal is the port refusal' }
+}
+else { Check ($cli.exit -eq 1 -and (($cli.out -replace '\s+',' ') -match 'must run as a standard user')) "cli (elevated runner): match on an empty install root is refused by the standard-user guard (exit 1) (got $($cli.exit): $($cli.out))" }
 Check (-not (Test-Path -LiteralPath (Join-Path $cliEmpty 'match')) -and -not (Test-Path -LiteralPath (Join-Path $cliEmpty 'models')) -and -not (Test-Path -LiteralPath (Join-Path $cliEmpty 'engines'))) 'cli: no match, models or engines folder appeared'
 $cliDiff=Get-SnapshotDiff $rootBefore $rootAfter
 Check ($cliDiff.changed.Count -eq 0 -and $cliDiff.removed.Count -eq 0 -and $rootAfter['settings.json'] -ceq $rootBefore['settings.json']) 'cli: the install root is byte-identical (settings.json included) after the refusal'
@@ -528,6 +540,21 @@ $cliScratchDiff=Get-SnapshotDiff $scratchBefore $scratchAfter
 Check ($cliScratchDiff.changed.Count -eq 0 -and $cliScratchDiff.removed.Count -eq 0) 'cli: the temp folder is unchanged'
 $cliAppDiff=Get-SnapshotDiff $cliAppBefore $cliAppAfter
 Check ($cliAppDiff.changed.Count -eq 0 -and $cliAppDiff.removed.Count -eq 0) "cli: the app root (this checkout, .git aside) is unchanged after the refusal (changed: $($cliAppDiff.changed -join ', '))"
+# In-process on a fresh empty install root with no seam but the elevation one (the command-line guard stands in for it): the real
+# status, port, process, catalog and engine checks refuse with "install first" (exit 2) and create nothing. It runs on every host,
+# so the unseamed refusal is also proven on the elevated Windows runner, where the command-line child stops at the guard.
+$inEmpty=Join-Path $temp 'inproc-empty'
+[void][IO.Directory]::CreateDirectory($inEmpty)
+[IO.File]::WriteAllText((Join-Path $inEmpty 'settings.json'),'{"schemaVersion":1,"serverPort":9191}')
+$inBefore=Get-Snapshot $inEmpty
+$r=Invoke-Match ([pscustomobject]@{install=$inEmpty;app=$root}) @{IsAdmin={$false}}
+$inAfter=Get-Snapshot $inEmpty
+Check ($r.exitCode -eq 2) "in-process, no seam but elevation: match on an empty install root exits 2 (got $($r.exitCode): $($r.line))"
+if(Test-PortClosed 8080){ Check ($r.line -match 'install first') "in-process, no seam but elevation: the refusal says to run install first (got: $($r.line))" }
+else { Write-Host 'SKIP: the pinned port 8080 is in use on this machine, so the in-process refusal is the port refusal' }
+Check (-not (Test-Path -LiteralPath (Join-Path $inEmpty 'match')) -and -not (Test-Path -LiteralPath (Join-Path $inEmpty 'models')) -and -not (Test-Path -LiteralPath (Join-Path $inEmpty 'engines'))) 'in-process, no seam but elevation: no match, models or engines folder appeared'
+$inDiff=Get-SnapshotDiff $inBefore $inAfter
+Check ($inDiff.changed.Count -eq 0 -and $inDiff.removed.Count -eq 0 -and $inAfter['settings.json'] -ceq $inBefore['settings.json']) 'in-process, no seam but elevation: the install root is byte-identical (settings.json included)'
 
 Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "match-tests: $count checks passed"

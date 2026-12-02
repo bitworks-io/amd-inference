@@ -234,7 +234,7 @@
     {
       "suite": "match-tests",
       "class": "ci",
-      "reason": "Mock-only: seams, the mock server, no GPU, no network, no admin."
+      "reason": "Mock-only: seams, the mock server, no GPU, no network, no admin. On the elevated hosted runner its command-line child cases assert the standard-user refusal and the match refusals behind it run in-process."
     },
     {
       "suite": "native-host-inventory-tests",
