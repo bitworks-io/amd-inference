@@ -696,8 +696,14 @@ try {
     Check ($cliSource.Contains('[switch] $NoReadyRecords') -and $cliSource.Contains("-NoReadyRecords is internal (used by match) and supported only by start.") -and $cliSource.Contains('if ($NoReadyRecords) { $startPolicyOptions.NoReadyRecords = $true }')) 'fast-llm.ps1 declares -NoReadyRecords, refuses it outside start and the start arm forwards it to Start-FastLlmServer'
     $moduleSourceText=[IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.psm1'))
     Check ($moduleSourceText.Contains('[switch] $NoReadyRecords') -and $moduleSourceText.Contains('if ($NoReadyRecords) { $supervisorOptions.NoReadyRecords = $true }')) 'Start-FastLlmServer declares -NoReadyRecords and forwards it into the supervisor options only when set'
+    # The guard is a usage check before the standard-user guard, so these run on the elevated hosted runner too. The child word-wraps
+    # its error text, so whitespace is collapsed before the message is matched.
+    $nrrText='-NoReadyRecords is internal (used by match) and supported only by start.'
     $nrrCli=Invoke-StartTestCli @('status','-NoReadyRecords','-InstallRoot',(Join-Path $temp 'nrr-cli'))
-    Check ($nrrCli.exit -ne 0 -and $nrrCli.text.Contains('-NoReadyRecords is internal (used by match) and supported only by start.')) "cli: -NoReadyRecords with status throws the guard message (exit $($nrrCli.exit))"
+    Check ($nrrCli.exit -ne 0 -and ($nrrCli.text -replace '\s+',' ').Contains($nrrText)) "cli: -NoReadyRecords with status throws the guard message (exit $($nrrCli.exit): $($nrrCli.text))"
+    # switch with no server running becomes a start, but -NoReadyRecords is for match's own start only, so switch refuses it before anything runs.
+    $nrrSwitch=Invoke-StartTestCli @('switch','-ModelId','example-model','-NoReadyRecords','-InstallRoot',(Join-Path $temp 'nrr-switch'))
+    Check ($nrrSwitch.exit -ne 0 -and ($nrrSwitch.text -replace '\s+',' ').Contains($nrrText) -and -not (Test-Path -LiteralPath (Join-Path $temp 'nrr-switch'))) "cli: -NoReadyRecords with switch throws the guard message and creates nothing (exit $($nrrSwitch.exit): $($nrrSwitch.text))"
 
     $ndRoot=Join-Path $temp 'nodownload'
     New-Item -ItemType Directory -Path $ndRoot -Force | Out-Null

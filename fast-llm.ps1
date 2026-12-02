@@ -276,6 +276,8 @@ if ($PSBoundParameters.ContainsKey('DeviceBinding') -and ($Action -ne 'start' -o
     throw '-DeviceBinding is supported only by a live start.'
 }
 if ($NoDownload -and ($Action -ne 'start' -or $DryRun)) { throw '-NoDownload is supported only by a live start.' }
+# A usage check like the others here, so it is reported before the standard-user guard; only the start action itself (never switch) takes it.
+if ($NoReadyRecords -and $Action -ne 'start') { throw '-NoReadyRecords is internal (used by match) and supported only by start.' }
 if ($SwitchAllowed -and ($Action -ne 'start' -or $DryRun)) { throw '-SwitchAllowed is supported only by a live start.' }
 if ($SwitchForce -and $Action -ne 'switch') { throw '-SwitchForce is supported only by switch.' }
 if ($Action -eq 'switch' -and ([bool] $ModelId -eq [bool] $Recipe)) { throw 'switch needs exactly one of -ModelId <id> or -Recipe <id>.' }
@@ -447,7 +449,6 @@ if ($PSBoundParameters.ContainsKey('ChatPage')) { $ChatPage = $ChatPage.ToLowerI
 $requestedContextProfile = $null
 if ($PSBoundParameters.ContainsKey('KvContextProfile')) { $requestedContextProfile = $KvContextProfile.ToLowerInvariant() }
 if ($IgnoreUserSettings -and $effectiveAction -notin @('plan', 'install', 'start')) { throw '-IgnoreUserSettings is supported only by plan, install and start.' }
-if ($NoReadyRecords -and $effectiveAction -ne 'start') { throw '-NoReadyRecords is internal (used by match) and supported only by start.' }
 if ($PSBoundParameters.ContainsKey('ServerPort')) { $null = ConvertTo-FastLlmServerPort -Value $ServerPort }
 if ($PSBoundParameters.ContainsKey('Port')) { $null = ConvertTo-FastLlmServerPort -Value $Port }
 if ($effectiveAction -in @('plan', 'install', 'start', 'doctor')) {
