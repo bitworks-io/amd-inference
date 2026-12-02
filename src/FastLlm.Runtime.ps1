@@ -676,14 +676,22 @@ function Set-FastLlmSwitchOutcome {
     catch { $null = $_ }
 }
 
+# A placement refusal with a typed code (Data['FastLlmFailureCode']); the message is unchanged. The CLI's top-level catch records the code in status.json.
+function New-FastLlmPlacementFailure {
+    param([string] $Message, [string] $Code)
+    $failure = New-Object -TypeName System.Management.Automation.RuntimeException -ArgumentList $Message
+    $failure.Data['FastLlmFailureCode'] = $Code
+    return $failure
+}
+
 function ConvertFrom-FastLlmPlacementLog {
     [CmdletBinding()]
     param([string] $Text, [string[]] $Devices)
     $offloads = [regex]::Matches($Text, '(?m)^.*load_tensors: offloaded (\d+)/(\d+) layers to GPU\s*$')
-    if ($offloads.Count -ne 1) { throw 'Missing or ambiguous layer-offload evidence.' }
+    if ($offloads.Count -ne 1) { throw (New-FastLlmPlacementFailure -Message 'Missing or ambiguous layer-offload evidence.' -Code 'gpu-offload-evidence-missing') }
     $loaded = [int] $offloads[0].Groups[1].Value
     $total = [int] $offloads[0].Groups[2].Value
-    if ($total -le 0 -or $loaded -ne $total) { throw 'The engine did not report all model layers on GPU.' }
+    if ($total -le 0 -or $loaded -ne $total) { throw (New-FastLlmPlacementFailure -Message 'The engine did not report all model layers on GPU.' -Code 'gpu-partial-offload') }
     $buffers = [regex]::Matches($Text, '(?m)^.*load_tensors:\s+(Vulkan\d+|ROCm\d+)\s+model buffer size\s*=\s*([0-9.]+) MiB\s*$')
     $reportedBuffers=@()
     foreach ($buffer in $buffers) {
@@ -1219,6 +1227,9 @@ function Invoke-FastLlmSupervisedServer {
           [string] $VulkanBarMitigation='off', [switch] $ThroughputCanary,
           # Post-load self-test (default off for direct callers; the CLI start enables it).
           [switch] $SelfTest,
+          # Opt-in, internal: passed only for match's child start. The Ready records that later starts read (selftest.json, the last-ready record, the
+          # device identity record) are not written. Absent = today's behaviour.
+          [switch] $NoReadyRecords,
           # W03 Phase A device binding. Absent or off: nothing below runs and no field is added. record observes only.
           # enforce additionally fails a start whose binding is not bound (before launch) or whose post-load device check fails;
           # both failures are typed (FastLlmReason DeviceBindingFailed) and never trigger model recovery.
@@ -1664,8 +1675,10 @@ function Invoke-FastLlmSupervisedServer {
             if ($Plan.PSObject.Properties['recipe'] -and $Plan.recipe) { $recipeId = $Plan.recipe.id }
             $state.selfTest = $selfTestResult
             Add-FastLlmRunLogEvent -InstallRoot $InstallRoot -State $state -Event 'self-test' -Fields { Get-FastLlmRunLogSelfTestFields -Result $selfTestResult }
-            try { Write-FastLlmState -InstallRoot $InstallRoot -FileName 'selftest.json' -State ([ordered]@{ schemaVersion = 1; recipeId = $recipeId; modelId = [string] $Plan.model.id
-                        engineBuild = [string] $Plan.engineVersion; result = $selfTestResult }) } catch { }
+            if (-not $NoReadyRecords) {
+                try { Write-FastLlmState -InstallRoot $InstallRoot -FileName 'selftest.json' -State ([ordered]@{ schemaVersion = 1; recipeId = $recipeId; modelId = [string] $Plan.model.id
+                            engineBuild = [string] $Plan.engineVersion; result = $selfTestResult }) } catch { }
+            }
             try { $state.updatedAt = (Get-Date).ToUniversalTime().ToString('o'); Write-FastLlmState -InstallRoot $InstallRoot -State $state } catch { }
             if ($selfTestResult.status -eq 'pass') { Write-Host "Self-test passed: $($selfTestResult.generationTokS) tok/s generation, $($selfTestResult.promptTokS) tok/s prompt." }
             elseif ($selfTestResult.status -eq 'skipped') {
@@ -1705,7 +1718,7 @@ function Invoke-FastLlmSupervisedServer {
             $SwitchContext['readyPlan'] = $Plan
             if ($null -ne $switchReadyResult) { Add-FastLlmRunLogEvent -InstallRoot $InstallRoot -State $state -Event 'switch-result' -Fields { Get-FastLlmRunLogSwitchResultFields -Result $switchReadyResult -FailureCode $switchReadyCode } }
         }
-        if ($state.recipe) {
+        if ($state.recipe -and -not $NoReadyRecords) {
             # profile and requestedContextSize are additive: ids and numbers only. Start at sign-in reads them to build its saved request
             # (the recovery reader ignores them). They are omitted when the plan does not carry them.
             $lastReady = [ordered]@{
@@ -1715,7 +1728,7 @@ function Invoke-FastLlmSupervisedServer {
             if ($Plan.PSObject.Properties['requestedContextSize'] -and $null -ne $Plan.requestedContextSize) { $lastReady.requestedContextSize = [int]$Plan.requestedContextSize }
             Write-FastLlmState -InstallRoot $InstallRoot -FileName ($Plan.hardwareFingerprint+'.last-ready.json') -State $lastReady
         }
-        if ($null -ne $deviceIdentity) {
+        if ($null -ne $deviceIdentity -and -not $NoReadyRecords) {
             # Advisory: the identity record is written only now (a failed start leaves the file untouched). Any failure is caught here,
             # so it can never reach the start's catch block, change the phase or trigger model recovery.
             try { $identityWritten = Write-FastLlmDeviceIdentityRecord -InstallRoot $InstallRoot -Identity $deviceIdentity; $state.identityRecord = $(if ($identityWritten -is [bool] -and -not $identityWritten) { 'unavailable' } else { 'recorded' }) }

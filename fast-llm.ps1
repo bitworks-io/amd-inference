@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('install', 'plan', 'start', 'doctor', 'models', 'recipes', 'status', 'switch', 'stop', 'update-check', 'update', 'components', 'settings')]
+    [ValidateSet('install', 'plan', 'start', 'match', 'doctor', 'models', 'recipes', 'status', 'switch', 'stop', 'update-check', 'update', 'components', 'settings')]
     [string] $Action = 'start',
 
     [ValidateSet('fast', 'balanced', 'quality')]
@@ -81,6 +81,8 @@ param(
     # start with a typed failure code (needs-setup-model-missing, needs-setup-consent-missing, needs-setup-model-invalid,
     # needs-setup-engine-missing, needs-setup-prerequisite-missing), never RuntimeCheckFailed, and model recovery or substitution
     # is disabled. Absent means the default start, unchanged.
+    # -No stays bound to this parameter (an exact alias wins over a prefix) now that -NoReadyRecords exists.
+    [Alias('No')]
     [switch] $NoDownload,
 
     # update and models -Remove/-RemoveQuarantined: confirm without the interactive prompt (update -Unattended requires it).
@@ -190,6 +192,9 @@ param(
     # start, install and plan: ignore the saved settings for this run (explicit parameters still apply).
     [switch] $IgnoreUserSettings,
 
+    # start only, internal: used by match; not for normal use. The start leaves no last-ready, device-identity or self-test record at Ready.
+    [switch] $NoReadyRecords,
+
     # start only: the setup a preview showed (a recipe id). The start picks the setup automatically, like a start without -Recipe, and runs it
     # or the Vulkan setup that stands in for it; any other final setup is refused. Not with -Recipe or -ModelId.
     [string] $PlannedRecipe,
@@ -252,6 +257,11 @@ if (-not $InstallRoot) {
     $InstallRoot = Join-Path (Join-Path $localData 'Bitworks') 'FastLLM'
 }
 
+# match runs one pinned test and takes no tuning parameters: the model, context and engine setup are fixed, so a different value would make the line meaningless.
+if ($Action -eq 'match') {
+    $matchRejected = @(@('ModelId', 'Recipe', 'ContextSize', 'Profile', 'VulkanBarMitigation', 'HardwareFile', 'DryRun') | Where-Object { $PSBoundParameters.ContainsKey($_) })
+    if ($matchRejected.Count -gt 0) { throw ('match takes no tuning parameters; remove -' + ($matchRejected -join ', -') + '. Usage: fast-llm.ps1 match [-InstallRoot <folder>] [-OutputPath <new file>] [-LoadTimeoutSeconds <n>]') }
+}
 if ($HardwareFile -and $Action -ne 'plan') {
     throw '-HardwareFile is a development fixture input and is permitted only with the non-executing plan action.'
 }
@@ -266,6 +276,8 @@ if ($PSBoundParameters.ContainsKey('DeviceBinding') -and ($Action -ne 'start' -o
     throw '-DeviceBinding is supported only by a live start.'
 }
 if ($NoDownload -and ($Action -ne 'start' -or $DryRun)) { throw '-NoDownload is supported only by a live start.' }
+# A usage check like the others here, so it is reported before the standard-user guard; only the start action itself (never switch) takes it.
+if ($NoReadyRecords -and $Action -ne 'start') { throw '-NoReadyRecords is internal (used by match) and supported only by start.' }
 if ($SwitchAllowed -and ($Action -ne 'start' -or $DryRun)) { throw '-SwitchAllowed is supported only by a live start.' }
 if ($SwitchForce -and $Action -ne 'switch') { throw '-SwitchForce is supported only by switch.' }
 if ($Action -eq 'switch' -and ([bool] $ModelId -eq [bool] $Recipe)) { throw 'switch needs exactly one of -ModelId <id> or -Recipe <id>.' }
@@ -284,13 +296,13 @@ if ($Action -eq 'models' -and @(@([bool] $Installed, $PSBoundParameters.Contains
 }
 if ($Action -eq 'models' -and $PSBoundParameters.ContainsKey('Remove') -and [string]::IsNullOrWhiteSpace($Remove)) { throw 'models -Remove needs a model id.' }
 if ($Yes -and $Action -eq 'models' -and -not ($PSBoundParameters.ContainsKey('Remove') -or $RemoveQuarantined)) { throw '-Yes is supported only with models -Remove or -RemoveQuarantined.' }
-if (($Preload -or $PreloadStatus -or $Next -or $PSBoundParameters.ContainsKey('ApprovedModelsPath') -or $PSBoundParameters.ContainsKey('MinFreeGB') -or $PSBoundParameters.ContainsKey('OutputPath')) -and $Action -ne 'models') {
-    throw '-Preload, -PreloadStatus, -Next, -ApprovedModelsPath, -MinFreeGB and -OutputPath are only valid with the models action.'
+if (($Preload -or $PreloadStatus -or $Next -or $PSBoundParameters.ContainsKey('ApprovedModelsPath') -or $PSBoundParameters.ContainsKey('MinFreeGB') -or ($PSBoundParameters.ContainsKey('OutputPath') -and $Action -ne 'match')) -and $Action -ne 'models') {
+    throw '-Preload, -PreloadStatus, -Next, -ApprovedModelsPath, -MinFreeGB and -OutputPath are only valid with the models action (-OutputPath also with match).'
 }
 if ($Preload -and $PreloadStatus) { throw '-Preload and -PreloadStatus cannot be combined.' }
 if ($Preload -and [string]::IsNullOrWhiteSpace($ApprovedModelsPath)) { throw '-Preload requires -ApprovedModelsPath; no licence is accepted without an approved list.' }
 if ($Next -and -not $Preload) { throw '-Next is supported only with models -Preload.' }
-if (($PSBoundParameters.ContainsKey('ApprovedModelsPath') -or $PSBoundParameters.ContainsKey('MinFreeGB') -or $PSBoundParameters.ContainsKey('OutputPath')) -and -not ($Preload -or $PreloadStatus)) {
+if (($PSBoundParameters.ContainsKey('ApprovedModelsPath') -or $PSBoundParameters.ContainsKey('MinFreeGB') -or ($PSBoundParameters.ContainsKey('OutputPath') -and $Action -ne 'match')) -and -not ($Preload -or $PreloadStatus)) {
     throw '-ApprovedModelsPath, -MinFreeGB and -OutputPath are supported only with models -Preload or -PreloadStatus.'
 }
 if ($PSBoundParameters.ContainsKey('OutputPath') -and [string]::IsNullOrWhiteSpace($OutputPath)) { throw '-OutputPath needs a file path.' }
@@ -907,6 +919,13 @@ try {
             else { $updateExit = 0 }
             if ($updateExit -ne 0) { exit $updateExit }
         }
+        'match' {
+            # The pinned speed test: it starts and stops its own child server, so this process takes no operation lock (the child start does).
+            $matchResult = Invoke-FastLlmMatch -InstallRoot $InstallRoot -AppRoot $PSScriptRoot -CliPath $PSCommandPath -CatalogPath $catalogPath -OutputPath $OutputPath -LoadTimeoutSeconds $LoadTimeoutSeconds
+            Write-Output ([string] $matchResult.line)
+            foreach ($matchExtraLine in @($matchResult.extraLines)) { Write-Output ([string] $matchExtraLine) }
+            exit ([int] $matchResult.exitCode)
+        }
         'stop' { Request-FastLlmStop -InstallRoot $InstallRoot }
         'switch' {
             # Reached only with a supervised server running (see Get-FastLlmSwitchCliAction): the request is written for the run that is ready,
@@ -1097,6 +1116,7 @@ try {
                 $startPolicyOptions.VulkanBarMitigation = $VulkanBarMitigation
                 if ($ThroughputCanary) { $startPolicyOptions.ThroughputCanary = $true }
                 if (-not $SkipSelfTest) { $startPolicyOptions.SelfTest = $true }
+                if ($NoReadyRecords) { $startPolicyOptions.NoReadyRecords = $true }
                 if ($DeviceBinding -ne 'off') { $startPolicyOptions.DeviceBinding = $DeviceBinding }
                 if ($effectiveIdleStopMinutes -gt 0) { $startPolicyOptions.IdleStopMinutes = $effectiveIdleStopMinutes }
                 # Only when asked: the supervisor then also looks for a switch request, and a switch is a full start of the other model.

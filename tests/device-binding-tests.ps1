@@ -549,7 +549,7 @@ foreach(`$key in ([Environment]::GetEnvironmentVariables().Keys | Sort-Object)){
 $suitePassed=$false
 $lock=$null
 function Invoke-BindRun {
-    param([string]$Name,[string]$Binding='record',[string]$Policy='off',[string]$Mode='ok',[string]$Backend='Vulkan',[string]$RunRoot,[switch]$AutoStop)
+    param([string]$Name,[string]$Binding='record',[string]$Policy='off',[string]$Mode='ok',[string]$Backend='Vulkan',[string]$RunRoot,[switch]$AutoStop,[switch]$NoReadyRecords)
     $bt.order.Clear()
     $listener=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,0)
     $listener.Start();$port=$listener.LocalEndpoint.Port;$listener.Stop()
@@ -576,6 +576,7 @@ function Invoke-BindRun {
         $options=@{Plan=$enginePlan;InstallRoot=$runRoot;LoadTimeoutSeconds=30}
         if($Policy -ne 'off'){$options.VulkanBarMitigation=$Policy}
         if($Binding -cne 'off'){$options.DeviceBinding=$Binding}
+        if($NoReadyRecords){$options.NoReadyRecords=$true}
         try {
             $out=@(& $module { param($O) Invoke-FastLlmSupervisedServer @O } $options 6>&1)
             foreach($item in $out){if($item -is [Management.Automation.InformationRecord]){$console+=[string]$item}elseif($item -is [int]){$exit=$item}}
@@ -658,6 +659,19 @@ try {
     Check ($rec.state.identityFingerprintKind -ceq 'pci-ids+slot+driver' -and $rec.state.identityFingerprint -cmatch '^[0-9a-f]{64}$' -and $rec.state.identityRecord -ceq 'recorded' -and $null -eq $rec.state.PSObject.Properties['identityChange']) 'record: identityFingerprint, kind and identityRecord=recorded are set and identityChange is absent on a first start'
     $identityPath=Join-Path (Join-Path $rec.runRoot 'state') 'device-identity.json'
     Check ((Test-Path -LiteralPath $identityPath) -and (Load-Ident $rec.runRoot)) 'record: device-identity.json is written at Ready'
+    # -NoReadyRecords (match's child start): no device identity record is created, and a pre-existing one is left byte-identical.
+    $nrFresh=Invoke-BindRun -Name 'record-noready-fresh' -Binding 'record' -NoReadyRecords
+    $nrFreshIdentity=Join-Path (Join-Path $nrFresh.runRoot 'state') 'device-identity.json'
+    Check ($nrFresh.exit -eq 0 -and $nrFresh.stopperOk -and $nrFresh.state.phase -ceq 'stopped' -and $nrFresh.state.deviceBinding.status -ceq 'bound') '-NoReadyRecords: the start still binds the device and completes normally'
+    Check (-not (Test-Path -LiteralPath $nrFreshIdentity) -and $nrFresh.state.identityRecord -cne 'recorded') '-NoReadyRecords: no device identity record is created and the status update for it is skipped'
+    $nrSeedRoot=Join-Path $temp 'record-noready-seeded'
+    [void][IO.Directory]::CreateDirectory((Join-Path $nrSeedRoot 'state'))
+    $nrSeedPath=Join-Path (Join-Path $nrSeedRoot 'state') 'device-identity.json'
+    Copy-Item -LiteralPath $identityPath -Destination $nrSeedPath
+    $nrSeedBefore=[Convert]::ToBase64String([IO.File]::ReadAllBytes($nrSeedPath))
+    $nrSeeded=Invoke-BindRun -Name 'record-noready-seeded' -Binding 'record' -NoReadyRecords -RunRoot $nrSeedRoot
+    Check ($nrSeeded.exit -eq 0 -and $nrSeeded.stopperOk -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($nrSeedPath)) -ceq $nrSeedBefore) '-NoReadyRecords: a pre-existing device identity record is byte-identical afterwards'
+    Check ($nrSeeded.state.identityRecord -cne 'recorded' -and $nrFresh.state.identityRecord -cne 'recorded') '-NoReadyRecords: status.json never says the identity record was recorded'
     Check (@($rec.console | Where-Object { $_ -like 'GPU changed*' -or $_ -like 'GPU moved*' -or $_ -like 'Driver updated*' }).Count -eq 0) 'record: a first start prints no change line'
     $rawStatus=Get-Content -LiteralPath (Join-Path (Join-Path $rec.runRoot 'state') 'status.json') -Raw
     Check ($rawStatus -notmatch $luidA -and $rawStatus -notmatch 'PCI bus' -and $rawStatus -notmatch 'slotHash') 'privacy: status.json holds no LUID value, slot key or slot hash'

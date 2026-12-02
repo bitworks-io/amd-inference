@@ -23,6 +23,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'FastLlm.DriverGuidance.ps1')
 . (Join-Path $PSScriptRoot 'FastLlm.DriverGuidanceView.ps1')
 . (Join-Path $PSScriptRoot 'FastLlm.PrerequisiteDiagnostics.ps1')
+. (Join-Path $PSScriptRoot 'FastLlm.Match.ps1')
 
 function Get-FastLlmRequiredProperty {
     param(
@@ -4116,6 +4117,9 @@ function Start-FastLlmServer {
         # Post-load self-test (default off for direct callers; the CLI start enables it).
         [switch] $SelfTest,
 
+        # Opt-in, internal: passed only for match's child start. The start leaves no last-ready, device-identity or self-test record at Ready.
+        [switch] $NoReadyRecords,
+
         # W03 Phase A per-start device binding. off is byte-identical to a start without the parameter; record observes only;
         # enforce fails the start (typed, never recovered) when the binding is not bound or the post-load device check fails.
         [ValidateSet('off', 'record', 'enforce')]
@@ -4409,6 +4413,7 @@ function Start-FastLlmServer {
     if ($vulkanMemoryPolicy -ne 'off') { $supervisorOptions.VulkanBarMitigation = $vulkanMemoryPolicy }
     if ($ThroughputCanary) { $supervisorOptions.ThroughputCanary = $true }
     if ($SelfTest) { $supervisorOptions.SelfTest = $true }
+    if ($NoReadyRecords) { $supervisorOptions.NoReadyRecords = $true }
     if ($DeviceBinding -ne 'off') { $supervisorOptions.DeviceBinding = $DeviceBinding }
     if ($IdleStopMinutes -gt 0) { $supervisorOptions.IdleStopMinutes = $IdleStopMinutes }
     if ($AllowSwitch) {
@@ -4813,6 +4818,7 @@ Export-ModuleMember -Function @(
     'Test-FastLlmIntegratedName',
     'Test-FastLlmModelConsentReceipt',
     'Test-FastLlmPlanMatchesPlannedRecipe',
+    'Invoke-FastLlmMatch',
     # The optional API key: what the entry points need. None of these takes a key as a parameter; only Get-FastLlmApiKeyForDisplay returns one.
     'Get-FastLlmApiKeyStoreState',
     'Assert-FastLlmApiKeyStore',
