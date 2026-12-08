@@ -16,7 +16,7 @@ function Test-Throws([scriptblock]$Action){try{& $Action | Out-Null;return $fals
 $degree=[string][char]0x00B0
 $sha='03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8'
 
-# ---- Task 2: test string ----
+# ---- helpers: test string ----
 function TestString($Version,$Build,$Id,$Sha,$Context,$Slots,$Rebar){& $module {param($V,$B,$I,$S,$C,$N,$R) Format-FastLlmMatchTestString -AppVersion $V -EngineBuild $B -ModelId $I -ModelSha256 $S -ContextSize $C -Slots $N -Rebar $R} $Version $Build $Id $Sha $Context $Slots $Rebar}
 $goldenTest='fastllm:2026.12.1.1|b10698|qwen3.5-9b-q4-k-m~03b74727a860@16384x1|rebar-on'
 Check ((TestString '2026.12.1.1' 'b10698' 'qwen3.5-9b-q4-k-m' $sha 16384 1 'on') -ceq $goldenTest) 'test string: golden string'
@@ -27,7 +27,7 @@ Check ((TestString '2026.12.1.1' 'b10698' 'qwen3.5-9b-q4-k-m' $sha.ToUpperInvari
 Check (Test-Throws { TestString '2026.12.1.1' 'b10698' 'qwen3.5-9b-q4-k-m' 'abc123' 16384 1 'on' }) 'test string: a short hash throws'
 Check (Test-Throws { TestString '2026.12.1.1' 'b10698' 'qwen3.5-9b-q4-k-m' ('z'*64) 16384 1 'on' }) 'test string: a non-hex hash throws'
 
-# ---- Task 2: ReBAR mapping, on the real recorded heap dumps ----
+# ---- helpers: ReBAR mapping, on the real recorded heap dumps ----
 function Rebar($Detection){& $module {param($D) ConvertTo-FastLlmMatchRebar -Detection $D} $Detection}
 function State($Report,$Names){& $module {param($R,$N) Get-FastLlmVulkanRebarState -Report $R -AdapterNames $N} $Report $Names}
 $xtHost=Read-FastLlmJson (Join-Path $PSScriptRoot 'fixtures/vulkan-heaps-xt-rebar-on.json')
@@ -44,7 +44,7 @@ Check ((Rebar $null) -ceq 'unknown') 'rebar: null maps to unknown'
 Check ((Rebar ([pscustomobject]@{classification='Rebar-On'})) -ceq 'unknown') 'rebar: DECOY a differently cased classification is unknown (ordinal compare)'
 Check ((Rebar ([pscustomobject]@{classification='rebar-on'})) -ceq 'on' -and (Rebar ([pscustomobject]@{classification='rebar-off'})) -ceq 'off' -and (Rebar ([pscustomobject]@{reason='x'})) -ceq 'unknown') 'rebar: the exact classifications map; a detection without one is unknown'
 
-# ---- Task 2: summary ----
+# ---- helpers: summary ----
 function Summary($Result){& $module {param($R) Get-FastLlmMatchSummary -Result $R} $Result}
 # The real recorded result (tests/fixtures/match-benchmark-result.json, trimmed to the fields the summary reads). On that PC the driver
 # cross-check, the PCIe root port and the optional telemetry probe did not resolve, so the line prints n/a for them.
@@ -90,7 +90,7 @@ Check ((Summary $r).peakTempC -eq 74) 'summary: partial telemetry still gives th
 $r=NewFullResult;$r.gpuMemoryCheck.state='spilled'
 Check ((Summary $r).gpuMemoryCheck -ceq 'spilled') 'summary: the spill state is carried'
 
-# ---- Task 2: line ----
+# ---- helpers: line ----
 function Line($Summary,$Test,$Not){& $module {param($S,$T,$N) Format-FastLlmMatchLine -Summary $S -TestString $T -NotComparable $N} $Summary $Test $Not}
 $goldenLine='FastLLM match 43.9 tok/s (median of 5) | '+$goldenTest+' | driver 26.11.2 | PCIe 4.0 x16 of 4.0 x16 | peak 74 '+$degree+'C'
 Check ((Line $full $goldenTest @()) -ceq $goldenLine) 'line: the full line equals the spec example, byte for byte'
@@ -102,7 +102,7 @@ Check ((Line $full $goldenTest @('rebar','version')) -ceq ('NOT COMPARABLE: reba
 Check ((& $module {$script:FastLlmMatchSpillText}) -ceq 'NOT COMPARABLE: the model did not fit in GPU memory. Close other apps using the GPU and try again.') 'text: the spill text is the spec wording'
 Check ((& $module {$script:FastLlmMatchRebarOffText}) -ceq 'Resizable BAR is off on this PC. Turn it on in your BIOS for a comparable result.') 'text: the ReBAR-off text is the spec wording'
 
-# ======================= Task 3: the orchestrator through its seams =======================
+# ======================= the orchestrator through its seams =======================
 $catalogPath=Join-Path $root 'config/catalog.json'
 $temp=Join-Path ([IO.Path]::GetTempPath()) ('fast-llm-match-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($temp)
@@ -376,7 +376,7 @@ try {
 }
 finally { & $module { Remove-Item -LiteralPath Function:\script:Invoke-WebRequest,Function:\script:Invoke-RestMethod,Function:\script:Start-BitsTransfer -ErrorAction SilentlyContinue } }
 
-# ======================= Task 3, step 5: conditions (i) and (ii) end to end =======================
+# ======================= end to end: no persistent change, and writes only in the allowed places =======================
 # The child is the REAL supervisor against the mock llama-server (tests/helpers/match-mock-start.ps1); the real WaitReady and the real StopServer run.
 # Only the benchmark, the hardware plan and the release lookup are canned, and for the success run the spill block of the status that match reads is
 # set to ok in memory (the spill check cannot run on this host; the child's own status.json is not touched).
@@ -460,10 +460,10 @@ function Invoke-EndToEnd([string]$Name,[string]$Mode,[bool]$SpillOk,[int]$Expect
     Check ($ctx.starts -eq 1 -and $null -ne $ctx.handle -and $null -eq (Get-Process -Id $ctx.childPid -ErrorAction SilentlyContinue)) "end to end $Name`: the child process is gone"
     Check (Test-PortClosed $port) "end to end $Name`: the mock server's port is closed (the mock server process is gone)"
     Check (-not [bool](& $module { param($R) (Get-FastLlmStatus -InstallRoot $R).active } $installRoot)) "end to end $Name`: the final status is inactive"
-    Check ($installAfter['settings.json'] -ceq $installBefore['settings.json'] -and $installAfter['api-key.dat'] -ceq $installBefore['api-key.dat']) "end to end $Name`: settings.json and api-key.dat are byte-identical (condition i)"
+    Check ($installAfter['settings.json'] -ceq $installBefore['settings.json'] -and $installAfter['api-key.dat'] -ceq $installBefore['api-key.dat']) "end to end $Name`: settings.json and api-key.dat are byte-identical (no persistent change)"
     $diff=Get-SnapshotDiff $installBefore $installAfter
     $outside=@($diff.changed | Where-Object { -not (Test-Allowed $_) })
-    Check ($outside.Count -eq 0) "end to end $Name`: every changed or new path under the install root is in the allow-list (condition ii; outside: $($outside -join ', '))"
+    Check ($outside.Count -eq 0) "end to end $Name`: every changed or new path under the install root is in the allow-list (outside: $($outside -join ', '))"
     Check ($diff.removed.Count -eq 0) "end to end $Name`: no pre-existing file was removed (removed: $($diff.removed -join ', '))"
     $scratchDiff=Get-SnapshotDiff $scratchBefore $scratchAfter
     Check ($scratchDiff.changed.Count -eq 0 -and $scratchDiff.removed.Count -eq 0) "end to end $Name`: nothing appeared in the temp folder (changed: $($scratchDiff.changed -join ', '))"
@@ -481,7 +481,7 @@ $e2eStatus=Read-FastLlmJson (Join-Path $temp 'e2e-partial-offload/state/status.j
 Check ([string]$e2eStatus.failureCode -ceq 'gpu-partial-offload') 'end to end partial offload: the real child recorded failureCode gpu-partial-offload in status.json'
 $r=Invoke-EndToEnd 'spill-unknown' 'ok' $false 3
 
-# ======================= Task 4: the CLI action (a real child process, no seams) =======================
+# ======================= the CLI action (a real child process, no seams) =======================
 $pwshExe=(Get-Process -Id $PID).Path
 $cliScript=Join-Path $root 'fast-llm.ps1'
 # On Windows PowerShell 5.1 a native child's stderr line redirected with 2>&1 under $ErrorActionPreference='Stop' is a terminating
