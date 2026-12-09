@@ -1,7 +1,7 @@
 #requires -Version 5.1
 # The form adapter for the fluent window. In fluent mode the window script's $form is rebound to the object this file returns.
 # It is a System.Windows.Forms.NativeWindow that has taken over the WPF window's hwnd, so it is an IWin32Window: ShowDialog($form)
-# and MessageBox.Show($form, ...) work unchanged (proven in PR 2a). No WPF or WinForms type is resolved at dot-source time, only inside function bodies.
+# and MessageBox.Show($form, ...) work unchanged. No WPF or WinForms type is resolved at dot-source time, only inside function bodies.
 Set-StrictMode -Version 2.0
 
 function ConvertTo-FastLlmUiWpfWindowState {

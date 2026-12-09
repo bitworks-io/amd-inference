@@ -1,11 +1,10 @@
-# Loaded into FastLlm.psm1. W03 Phase A: per-start device binding (-DeviceBinding off|record|enforce).
+# Loaded into FastLlm.psm1. Per-start device binding (-DeviceBinding off|record|enforce).
 # Nothing here changes the plan, the selected adapters, the server argv, the child environment or the Resizable-BAR resolver's
 # inputs or decision. record is observation only: it never fails a start, sets a failure code or triggers model recovery.
 # enforce (the supervisor, Runtime.ps1) fails a start whose binding is not bound, or whose post-load device check fails, with a typed
 # DeviceBindingFailed failure that is never routed to model recovery. Default is off; with off none of this code runs (no collector
 # child, no state field, no device-identity.json access).
-# Design: docs/research/W03-PER-START-DEVICE-BINDING-DESIGN-2026-10-07.md (revision 2); build spec:
-# docs/superpowers/specs/2026-10-07-w03-phase-a-build-spec.md. No host values are embedded in this file.
+# No host values are embedded in this file.
 
 $script:FastLlmDeviceIdentityFileName = 'device-identity.json'
 $script:FastLlmDeviceIdentitySchema = 'fastllm.device-identity.v1'
@@ -157,7 +156,7 @@ function ConvertTo-FastLlmDeviceBindingJoinReason {
     return $null
 }
 
-# Pure Phase A binding over one parsed collector report. Never throws for a bad report shape of its own; callers wrap it anyway.
+# Pure binding over one parsed collector report. Never throws for a bad report shape of its own; callers wrap it anyway.
 # $BarDecision is the in-memory Resizable-BAR decision (requested, ... and, only if it ever carries one, pnpInstanceId).
 function Resolve-FastLlmDeviceBindingFromReport {
     param($Plan, $Report, $BarDecision)
@@ -354,7 +353,7 @@ function Write-FastLlmDeviceIdentityRecord {
 }
 
 # Compares the stored record with the current identity. Returns { card, slot, driver, lines }. Console lines carry names and driver
-# versions only. Adapters are paired after a stable sort, which is exact for the single-adapter Phase A hosts.
+# versions only. Adapters are paired after a stable sort, which is exact for single-adapter hosts.
 function Compare-FastLlmDeviceIdentity {
     param($Stored, $Current)
     $none = [pscustomobject]@{ card = $false; slot = $false; driver = $false; lines = @() }
@@ -497,7 +496,7 @@ function Get-FastLlmDeviceBindingEntryValue {
     return (Get-FastLlmDeviceBindingValue -Object $Object -Name $Name)
 }
 
-# W03 Phase A enforce: the post-load check over the frozen server device-list capture. Returns { result = 'passed' } or
+# -DeviceBinding enforce: the post-load check over the frozen server device-list capture. Returns { result = 'passed' } or
 # { result = 'failed'; item = '1'..'6' } (item 'internal-error' if the check itself threw: fail closed). Pure; no console, no state.
 #   1 the capture is clean (no error, malformed = 0, overflow = false for both shapes)
 #   2 exactly one device_info entry named Vulkan<n> (CPU and other entries are ignored)

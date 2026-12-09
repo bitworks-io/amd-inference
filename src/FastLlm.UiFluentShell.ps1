@@ -29,7 +29,7 @@ $script:FastLlmUiFluentSourceRoot = Split-Path -Parent $PSScriptRoot
 $script:FastLlmUiFluent = @{ Window = $null; Els = @{}; Keys = @{}; Timer = $null; Tick = 0; Theme = ''; ThemeKey = ''; Interop = $false; Hooks = $null
     NavItems = @(); LastException = $null; InUnhandled = $false; TickError = ''; Pages = @{}; Current = '' }
 
-# Window size in epx (spec 6.5). Set BEFORE the form adapter exists: creating it calls EnsureHandle(), after which some properties lock.
+# Window size in epx. Set BEFORE the form adapter exists: creating it calls EnsureHandle(), after which some properties lock.
 $script:FastLlmUiFluentWindowSize = @{ Width = 1000; Height = 680; MinWidth = 640; MinHeight = 480 }
 # The window title (it was read from the classic form's Text; the classic window goes away with the flip, and the title stays).
 $script:FastLlmUiFluentWindowTitle = 'Bitworks FastLLM (Preview)'
@@ -1008,7 +1008,7 @@ function Update-FastLlmUiFluentMessages {
     }
     $keys['Held'] = $held
 
-    # The #84 lines (PR 4a): the sign-in refusal line the window read at startup, and the "no measured setup" line while that refusal holds.
+    # The #84 lines: the sign-in refusal line the window read at startup, and the "no measured setup" line while that refusal holds.
     # No new text: the first is the startup's own line (kept by Save-FastLlmUiFluentSignInNotice), the second is Get-FastLlmSavedServingFailureText
     # compared with the background line and the held failure. The sign-in line ends when a start succeeds (a running card), for the window's life.
     if ($null -ne $keys['SignInLine']) {
@@ -1046,7 +1046,7 @@ function Save-FastLlmUiFluentSignInNotice {
     catch { $null = $_ }
 }
 
-# One 250 ms refresh. A fault in one part never stops the others and never reaches the message loop; the last one is kept for the lead's logs.
+# One 250 ms refresh. A fault in one part never stops the others and never reaches the message loop; the last one is kept in TickError.
 function Invoke-FastLlmUiFluentTick {
     [CmdletBinding()] param()
     $f = $script:FastLlmUiFluent
@@ -1154,7 +1154,7 @@ function Initialize-FastLlmUiFluentShell {
         # The form adapter takes over the window's handle; from here the orchestration's $form is the adapter (owner of every dialog and message box).
         $formAdapter = New-FastLlmUiFormAdapter -Window $win
         Set-Variable -Name form -Scope Script -Value $formAdapter
-        # The seam table the classic orchestration reads for every dialog it hands to the Fluent window (D1: explicit named entries). Captured with ${function:} so the entries are the functions themselves.
+        # The seam table the classic orchestration reads for every dialog it hands to the Fluent window (explicit named entries). Captured with ${function:} so the entries are the functions themselves.
         Set-Variable -Name uiDialogView -Scope Script -Value @{
             MessageBox = ${function:Show-FastLlmUiFluentMessageBox}
             ShowUiSideResult = ${function:Show-FastLlmUiFluentSideResult}

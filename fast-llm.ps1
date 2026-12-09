@@ -69,7 +69,7 @@ param(
     # start only: skip the post-load self-test
     [switch] $SkipSelfTest,
 
-    # Live start only: W03 Phase A per-start device binding. record = observe which GPU the plan resolves to and note GPU, slot or
+    # Live start only: per-start device binding. record = observe which GPU the plan resolves to and note GPU, slot or
     # driver changes since the last recorded start; it never changes the server arguments, the environment or the BAR policy.
     # enforce additionally fails the start when the GPU cannot be bound before launch, or when the server's device list after the model
     # loads does not match the bound GPU. That failure is typed (device-binding-<status> or device-binding-post-load-mismatch) and never
@@ -1133,7 +1133,7 @@ try {
                     # A failure that follows a model switch is final (the switch already restored the previous model once, or a switched model
                     # failed while serving): no re-plan, no model repair and no recovery start here.
                     if ($_.Exception.Data['FastLlmSwitchAttempted']) { throw }
-                    # W03 enforce: a device-binding failure is never retried, re-planned or recovered with another model.
+                    # With -DeviceBinding enforce, a device-binding failure is never retried, re-planned or recovered with another model.
                     if ($NoDownload -and $_.Exception.Data['FastLlmReason'] -eq 'ModelNeedsProvisioning') {
                         $invalidModelFailure = New-FastLlmTypedFailure -Code 'needs-setup-model-invalid' -Message 'The selected model failed verification and -NoDownload forbids repairing or re-downloading it.'
                         if ($_.Exception.Data['FastLlmFallbackAttempted']) {

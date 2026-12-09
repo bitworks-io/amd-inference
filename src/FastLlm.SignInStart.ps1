@@ -418,7 +418,7 @@ function Get-FastLlmSignInSettingsView {
 # --- the saved request ---------------------------------------------------------------------------------------------------
 # The request the launcher reads (Read-FastLlmSignInRequest): profile, modelId, contextSize. Ids and numbers only: no paths, prompts or secrets.
 # Serving settings (port, thinking, chat page, idle stop) are read at launch from the user's saved settings, not copied here.
-# The API-key flag is not part of the request yet: B11 adds it when the key exists.
+# The API-key flag is not part of the request yet: a later change adds it when the key exists.
 
 # Seam: the fingerprint of this PC's hardware, as the planner computes it. $null when it cannot be read.
 if (-not (Get-Variable -Scope Script -Name FastLlmSignInHardware -ErrorAction SilentlyContinue)) { $script:FastLlmSignInHardware = $null }

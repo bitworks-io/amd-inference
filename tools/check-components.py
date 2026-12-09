@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate config/components.json (bitworks.fastllm-components/v1). Exit 0 ok, 1 invalid.
 
-Shape (spec 2.1):
+Shape:
   { "schema": "bitworks.fastllm-components/v1", "components": [ Component, ... ] }
   Component = {
     "id": str                       # ^[a-z0-9][a-z0-9.\\-]{1,120}$, unique

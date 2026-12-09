@@ -319,7 +319,7 @@ function Get-FastLlmUiCardState {
     }
 }
 
-# The Settings page's held edits (PR 3c). Every expression is today's: the dialog's initial values and its Save handler.
+# The Settings page's held edits. Every expression is today's: the dialog's initial values and its Save handler.
 # The held thinking and idle values are combo indexes: thinking 1 is 'off', idle indexes 0..3 are never, 15, 30 and 60 minutes.
 function ConvertTo-FastLlmUiSettingsHeld {
     param([Parameter(Mandatory=$true)]$Current)

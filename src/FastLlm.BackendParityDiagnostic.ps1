@@ -1,5 +1,5 @@
-# Private Qwen3.8-27B Q4 backend-parity diagnostic (Vulkan vs CPU reference), declared protocol
-# docs/research/QWEN38-BACKEND-PARITY-PROTOCOL-2026-10-06.md. One request sequence (T1, T2, G1, G2, G3) against one
+# Private Qwen3.8-27B Q4 backend-parity diagnostic (Vulkan vs CPU reference) with a declared protocol.
+# One request sequence (T1, T2, G1, G2, G3) against one
 # already-Ready server: the normal run on 127.0.0.1:8080 (-Target Normal) or the CPU-reference lab (-Target CpuReference).
 # It reuses the unchanged task-quality request constructor and strict grader. It retains only the bounded fields the
 # protocol declares and makes no throughput, quality, GDN or general-correctness claim.

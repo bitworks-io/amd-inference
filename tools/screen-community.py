@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Screen community records against the best Bitworks recipe (C2 spec section 3, step 2).
+"""Screen community records against the best Bitworks recipe.
 
 Usage: screen-community.py <input.json> [--out FILE] [--recipes F] [--components F] [--variants F]
 

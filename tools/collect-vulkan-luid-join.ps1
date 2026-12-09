@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Read-only, standard-user Windows probe (acceptance row W03): per Vulkan physical device, in raw
+# Read-only, standard-user Windows probe: per Vulkan physical device, in raw
 # vkEnumeratePhysicalDevices() order, join Vulkan LUID -> DXGI adapter -> D3DKMT address -> SetupAPI
 # display device. Each hop records success or a precise failure; a join is 'unique' only when every hop
 # matched exactly one candidate. Nothing is guessed from names. This is a separate-process snapshot:

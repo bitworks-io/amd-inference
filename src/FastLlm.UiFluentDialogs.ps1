@@ -290,7 +290,7 @@ $script:FastLlmUiFluentDialogText = [ordered]@{
     OpenFailed    = 'Unable to open the official AMD page. No driver changes were made.'
     Viewed        = 'Driver guidance viewed. No driver changes made.'
     Url           = 'https://www.amd.com/en/support/download/drivers.html'
-    # --- PR 4b, setup check and recipe chooser (copied from ShowSetupAttention and ShowRecipeChooser; SetupPrepare and ChooserCellName are the two exceptions below) ---
+    # --- The setup check and recipe chooser (copied from ShowSetupAttention and ShowRecipeChooser; SetupPrepare and ChooserCellName are the two exceptions below) ---
     SetupTitle    = 'FastLLM setup check'
     SetupIntro    = 'This PC is missing a required component for the current Vulkan lane. Review the latest setup check before continuing.'
     SetupNeed64   = 'Use 64-bit Windows PowerShell or PowerShell 7.'

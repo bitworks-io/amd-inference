@@ -120,7 +120,7 @@ $updateBox.Add_CheckedChanged({
     try{Set-FastLlmUpdateSettings -InstallRoot $script:settingsRoot -UpdateCheck $(if($updateBox.Checked){'on'}else{'off'})}
     catch{$statusLabel.Text='The update setting could not be saved.'}
 })
-# Turning the switch on shows the spec 2.7 paragraph in a Yes/No confirmation (default No); No leaves it off. Turning it off needs no confirmation.
+# Turning the switch on shows the experimental paragraph in a Yes/No confirmation (default No); No leaves it off. Turning it off needs no confirmation.
 $experimentalBox.Add_CheckedChanged({
     if($script:experimentalRevert){return}
     $wanted=if($experimentalBox.Checked){'on'}else{'off'}

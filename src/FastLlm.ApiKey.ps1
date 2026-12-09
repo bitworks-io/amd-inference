@@ -324,7 +324,7 @@ function ConvertTo-FastLlmKeyFreeText {
     }
 }
 
-# W4. The ids of the processes that listen on 127.0.0.1 at the port. Off Windows there is no listener table to ask (and no live start),
+# The ids of the processes that listen on 127.0.0.1 at the port. Off Windows there is no listener table to ask (and no live start),
 # so without the test seam this throws and the caller refuses.
 function Get-FastLlmApiKeyListenerOwners {
     param([Parameter(Mandatory = $true)][int] $Port)
@@ -334,7 +334,7 @@ function Get-FastLlmApiKeyListenerOwners {
     return @([Bitworks.FastLlm.WindowsGpuTelemetry]::GetLoopbackListenerOwners($Port))
 }
 
-# W4. Who listens on the port, compared with the server process this run recorded (process id and start time). One of:
+# Who listens on the port, compared with the server process this run recorded (process id and start time). One of:
 #   verified  the recorded process is running and is the one and only owner of the 127.0.0.1 listener on the port
 #   none      nothing listens on the port
 #   other     something listens there that is not exactly the recorded process (another program, a second listener, a reused process id)
@@ -373,7 +373,7 @@ function Get-FastLlmApiKeyListenerVerdict {
     catch { return 'unknown' }
 }
 
-# W4. The key is sent only to FastLLM's own server. Before every request that carries it: the server process this run recorded (process id
+# The key is sent only to FastLLM's own server. Before every request that carries it: the server process this run recorded (process id
 # and start time) must still be running, and it must be the one and only owner of the 127.0.0.1 listener on the port. Anything else - a
 # port taken over by another program after the server died, a second listener on the same port, a recorded process that is gone, a check
 # that cannot be made - is api-key-listener-not-verified, and nothing is sent.
@@ -384,7 +384,7 @@ function Assert-FastLlmApiKeyListener {
     }
 }
 
-# W4, after the request. The check above and the request are two steps: a server that ends in between, with another program taking the
+# After the request. The check above and the request are two steps: a server that ends in between, with another program taking the
 # port, would be sent the key. That cannot be prevented here, so it is detected: the same check runs again once the request is over.
 #   -Answered (something answered the request): anything but 'verified' is a failure - whoever answered cannot be confirmed.
 #   not answered (the request failed):           only 'other' is a failure. When the request got no answer and nothing is listening

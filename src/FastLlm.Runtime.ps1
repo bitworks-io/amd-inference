@@ -1230,7 +1230,7 @@ function Invoke-FastLlmSupervisedServer {
           # Opt-in, internal: passed only for match's child start. The Ready records that later starts read (selftest.json, the last-ready record, the
           # device identity record) are not written. Absent = today's behaviour.
           [switch] $NoReadyRecords,
-          # W03 Phase A device binding. Absent or off: nothing below runs and no field is added. record observes only.
+          # Per-start device binding. Absent or off: nothing below runs and no field is added. record observes only.
           # enforce additionally fails a start whose binding is not bound (before launch) or whose post-load device check fails;
           # both failures are typed (FastLlmReason DeviceBindingFailed) and never trigger model recovery.
           [ValidateSet('off','record','enforce')][string] $DeviceBinding='off',
@@ -1339,7 +1339,7 @@ function Invoke-FastLlmSupervisedServer {
             Write-Host "Vulkan memory: keeping model buffers in device-only VRAM for $barCard ($($script:FastLlmVulkanBarMitigationVariable)=1, -VulkanBarMitigation on). Model load time may differ. Details: fast-llm doctor."
         }
     }
-    # W03 Phase A: observe which device the plan resolves to, before any state is written and before the spawn. The observation never
+    # Device binding: observe which device the plan resolves to, before any state is written and before the spawn. The observation never
     # alters the plan, the argv, the child environment or the BAR decision, and the collection itself never throws. record never fails
     # the start. enforce does: a binding that is not 'bound' becomes a typed gate (below) that is thrown before the port probe and the spawn.
     $deviceIdentity = $null
@@ -1493,7 +1493,7 @@ function Invoke-FastLlmSupervisedServer {
         # With a key, the same builder also sets LLAMA_API_KEY for this server child only: the arguments above are the same with or without it.
         if ($apiKeyRequested) { Initialize-FastLlmEngineStartInfo -StartInfo $info -Plan $Plan -Sandbox $sandbox -VulkanBarMitigation:($state.vulkanMemoryPolicy.effective -eq 'on') -ApiKeyHolder $ApiKeyHolder }
         else { Initialize-FastLlmEngineStartInfo -StartInfo $info -Plan $Plan -Sandbox $sandbox -VulkanBarMitigation:($state.vulkanMemoryPolicy.effective -eq 'on') }
-        # W1: besides every line with an api_key label, the process host drops any output line that holds this run's key itself.
+        # Besides every line with an api_key label, the process host drops any output line that holds this run's key itself.
         if ($apiKeyRequested) { $hostProcess.DropLinesContaining((Get-FastLlmApiKeyText -ApiKeyHolder $ApiKeyHolder)) }
         Write-FastLlmState -InstallRoot $InstallRoot -State $state
         try { $hostProcess.Start($info) }
@@ -1581,7 +1581,7 @@ function Invoke-FastLlmSupervisedServer {
                 usingDevice=@($deviceListEntries.usingDevice)
             }
         } catch { $state.serverDeviceListCapture=[ordered]@{error=[string]$_.Exception.GetType().Name} }
-        # W03 Phase A post-load device check, still before the canary, the ready write and the last-ready record. record: informational
+        # The device-binding post-load check, still before the canary, the ready write and the last-ready record. record: informational
         # (recorded only when the binding is bound, any error swallowed, never gates). enforce: a failed check stops the server through the
         # start's catch/finally (Dispose) and fails the start with a typed, never-recovered failure.
         if ($DeviceBinding -ne 'off' -and [string](Get-FastLlmDeviceBindingValue $state.deviceBinding 'status') -ceq 'bound') {
@@ -1619,8 +1619,8 @@ function Invoke-FastLlmSupervisedServer {
             # Only now may the status, the window and Connect an app say the key is on. The id is public: it tells two keys apart, nothing more.
             $state.apiKey = 'on'
             $state.apiKeyId = $apiKeyId
-            # How many lines of server output the process host dropped so far because they carried an api_key label or the key itself
-            # (W1). A count only; it is refreshed when the server is ready.
+            # How many lines of server output the process host dropped so far because they carried an api_key label or the key itself.
+            # A count only; it is refreshed when the server is ready.
             $state.apiKeyOutputLinesDropped = [int] $hostProcess.SecretLinesDropped
         }
         $state.phase='checking'; $state.updatedAt=(Get-Date).ToUniversalTime().ToString('o')
@@ -1652,7 +1652,7 @@ function Invoke-FastLlmSupervisedServer {
         Add-FastLlmRunLogEvent -InstallRoot $InstallRoot -State $state -Event 'api-check' -Fields { Get-FastLlmRunLogApiCheckFields -Canary $state.canary }
         if ($hostProcess.Process.HasExited) { throw 'Server exited during canary.' }
         $hostProcess.DiscardOutput()
-        # The self-test (spec 4.2 step 5, 4.3) completes BEFORE any ready announcement: the status phase stays 'checking', no Ready line is printed
+        # The self-test completes BEFORE any ready announcement: the status phase stays 'checking', no Ready line is printed
         # and the last-ready recovery record is not rewritten until the verdict is in. A hard fail therefore leaves the previous record intact for recovery.
         $spillStep = $null
         if ($SelfTest) {
