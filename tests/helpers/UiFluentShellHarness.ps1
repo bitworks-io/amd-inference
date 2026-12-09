@@ -29,7 +29,7 @@ function Invoke-Pump([int]$Ms, [scriptblock]$Until = $null) {
     try { [System.Windows.Threading.Dispatcher]::PushFrame($frame) } finally { $t.Stop() }
 }
 
-# ---- Dialog answerer: Win32 message boxes (#32770) and WPF dialogs (PR 4) ----
+# ---- Dialog answerer: Win32 message boxes (#32770) and WPF dialogs ----
 # A WPF dialog is a Window in the main window's OwnedWindows (or, for a nested box, in an owned dialog's OwnedWindows) whose Title is the caption.
 # It has no child hwnds, so it is read and clicked through its elements, never by GetDlgItem or coordinates.
 # Buttons are found, in order, through: the dialog Window.Tag (the hashtable New-FastLlmUiFluentDialog returns: a 'Buttons' id -> Button map and an 'Els' map),

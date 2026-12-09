@@ -512,7 +512,7 @@ try {
     # FastLlm.UiFlow.ps1 is the control window's own logic (its Settings opt-in and its picker); the window passes the opt-in only for a start the user made there.
     # FastLlm.UiSettings.ps1 holds the one reader of the saved opt-in, shared by the window and the sign-in start.
     # FastLlm.SignInStart.ps1 is the user's own start at sign-in: it passes the opt-in only when the user's saved setting (the one the window writes) is on.
-    # The Fluent window (PR 3c): FastLlm.UiFluentSettings.ps1 is the window's Settings page, the writer of the saved opt-in (as the classic window, which
+    # The Fluent window: FastLlm.UiFluentSettings.ps1 is the window's Settings page, the writer of the saved opt-in (as the classic window, which
     # this src scan never covered), and FastLlm.UiState.ps1 holds its pure held-edit machine, which carries the saved allowSwitch value. Neither passes
     # -AllowSwitch to a start: pinned just below (the one AllowSwitch command is the saved-setting writer, its value read from the held settings).
     $allowed=@('FastLlm.Runtime.ps1','FastLlm.psm1','FastLlm.BackgroundHost.ps1','FastLlm.UiFlow.ps1','FastLlm.UiSettings.ps1','FastLlm.SignInStart.ps1','FastLlm.UiFluentSettings.ps1','FastLlm.UiState.ps1')
@@ -971,7 +971,7 @@ try {
         $cli=Resolve-KeyCliStart 'switch' $world.root
         Check ($cli.action -ceq 'start' -and $cli.switchAllowed -eq $true -and $cli.apiKey -ceq 'off') 'api key + idle-stopped switch: with the key setting off the same request is a start with switching allowed and no key'
 
-        # ---- the saved flag, as the command line reads it (M1) ----
+        # ---- the saved flag, as the command line reads it ----
         # An installation that never had a key store starts without a key whatever its settings.json holds (none, empty, other settings
         # only). A key store with no stored value is not "off": the flag cannot be known, and the start refuses it.
         $flagShapes=[ordered]@{ 'no settings.json'=$null; 'an empty object'='{}'; 'other settings only'='{ "serverPort": 18181, "thinking": "off" }' }
@@ -988,7 +988,7 @@ try {
         }
         Check ($cliText.Contains("if (`$effectiveApiKey -ceq 'undetermined') { throw (New-FastLlmApiKeySettingFailure) }") -and $cliText.IndexOf("if (`$effectiveApiKey -ceq 'undetermined') { throw (New-FastLlmApiKeySettingFailure) }") -lt $cliText.IndexOf('$startPolicyOptions.AllowSwitch = $true')) 'saved flag: the start refuses undetermined (api-key-setting-unreadable) before it builds its start options'
 
-        # ---- L1 in a switch: the target's key may have gone to another program, so the previous model is NOT started again ----
+        # ---- The re-check in a switch: the target's key may have gone to another program, so the previous model is NOT started again ----
         # The listener is the target's own server before the first keyed request of its start (the proof) and something else right after
         # it. That start fails with api-key-listener-changed, and the sequence ends there: a restore would serve with the same key.
         function Get-KeyRealListenerOwners([int]$Port) {

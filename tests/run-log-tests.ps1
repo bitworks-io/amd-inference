@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Run log and support bundle tests (Task 7, A3). The marker tests drive a real supervised start against the native mock server and then
+# Run log and support bundle tests. The marker tests drive a real supervised start against the native mock server and then
 # scan EVERY file under the install root and the unzipped support bundle: no prompt, completion or request marker may appear anywhere.
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2.0
@@ -502,7 +502,7 @@ try {
     Check ($numObj.ctx -eq 1024 -and $numObj.port -eq 1024 -and @($numObj.tokens).Count -eq 2 -and $numObj.nested.n -eq 1024 -and [string]$numObj.label -ceq 'user <user> here') 'bundle-redacts-path-variants: a numeric user name does not touch numbers and the output still parses'
     Check ($numResult.redactions -eq 1) "bundle: only the one string value that held the user name is counted ($($numResult.redactions))"
 
-    # ---- M1: other accounts, 8.3 short forms ---------------------------------------------------------------------------------------
+    # ---- Other accounts, 8.3 short forms ---------------------------------------------------------------------------------------
     $other=ConvertTo-FastLlmRedactedText -Text ('see D:'+$sep+'Users'+$sep+'Someone'+$sep+'x and d:/'+'users/other.name/y and C:'+$sep+$sep+'Users'+$sep+$sep+'Third'+$sep+$sep+'z') -ProfilePath $profile -ComputerName $computer -UserName $userName
     Check ($other -ceq ('see %USERPROFILE%'+$sep+'x and %USERPROFILE%/y and %USERPROFILE%'+$sep+$sep+'z')) "bundle-redacts-path-variants: any X:\\Users\\<name> is redacted ($other)"
     $keep='C:'+$sep+'Users'+$sep+'Public'+$sep+'Documents and C:'+$sep+'Users'+$sep+'Default'+$sep+'x'
@@ -511,14 +511,14 @@ try {
     $shortOut=ConvertTo-FastLlmRedactedText -Text ('at '+$short+$sep+'AppData and C:'+$sep+'Users'+$sep+'JRGSMI~1'+$sep+'x') -ProfilePath $profile -ComputerName $computer -UserName $userName -ShortProfilePath $short
     Check ($shortOut -ceq ('at %USERPROFILE%'+$sep+'AppData and %USERPROFILE%'+$sep+'x')) "bundle-redacts-path-variants: the 8.3 short form of the profile folder is redacted ($shortOut)"
 
-    # ---- M2: a relative path resolves against the PowerShell location -------------------------------------------------------------
+    # ---- A relative path resolves against the PowerShell location -------------------------------------------------------------
     $relDir=New-Dir 'bundle-relative'
     Push-Location -LiteralPath $relDir
     try { $rel=New-FastLlmSupportBundle -InstallRoot $bundleInstall -AppRoot $appRoot -OutputPath 'rel.zip' -Doctor ([pscustomobject]@{a=1}) }
     finally { Pop-Location }
     Check ((Test-Path -LiteralPath (Join-Path $relDir 'rel.zip')) -and [IO.Path]::GetFullPath([string]$rel.path) -ceq [IO.Path]::GetFullPath((Join-Path $relDir 'rel.zip')) -and $rel.saved -eq $true) 'bundle save: a relative -SupportBundle path resolves against the PowerShell location and the resolved path is returned'
 
-    # ---- M3: the final move never overwrites -------------------------------------------------------------------------------------
+    # ---- The final move never overwrites -------------------------------------------------------------------------------------
     $raceDir=New-Dir 'bundle-race'
     $raceZip=Join-Path $raceDir 'race.zip'
     $script:FastLlmSupportBundleBeforeMove={ param($Target) [IO.File]::WriteAllText($Target,'precious') }
@@ -526,7 +526,7 @@ try {
     finally { $script:FastLlmSupportBundleBeforeMove=$null }
     Check ([IO.File]::ReadAllText($raceZip) -ceq 'precious' -and @(Get-ChildItem -LiteralPath $raceDir -Force).Count -eq 1) 'bundle save: a target created between the check and the move is not replaced and no temp file is left'
 
-    # ---- M4: wording ---------------------------------------------------------------------------------------------------------------
+    # ---- Wording ---------------------------------------------------------------------------------------------------------------
     $uiText=Get-Content -LiteralPath (Join-Path $root 'fast-llm-ui.ps1') -Raw
     Check ($uiText.Contains('Share it only with people you trust') -and -not $uiText.Contains('stays on this PC')) 'window: the saved-bundle text makes no claim about where the file lives'
 
@@ -540,7 +540,7 @@ try {
     $edge=New-FastLlmSupportBundle -InstallRoot $bundleInstall -AppRoot $appRoot -OutputPath (Join-Path $outputDir 'edge.zip') -Doctor $edgeDoctor
     Check ((Test-Path -LiteralPath (Join-Path $outputDir 'edge.zip')) -and (Get-Item -LiteralPath (Join-Path $outputDir 'edge.zip')).Length -lt 8*1024*1024) 'bundle-size-cap: a bundle under the cap is written'
 
-    # ---- G3: no network surface in the bundle code ----------------------------------------------------------------------------
+    # ---- No network surface in the bundle code ----------------------------------------------------------------------------
     $bundleSource=Get-Content -LiteralPath (Join-Path $root 'src/FastLlm.SupportBundle.ps1') -Raw
     Check ($bundleSource -notmatch 'Invoke-WebRequest|Invoke-RestMethod|System\.Net\.|WebClient|Start-BitsTransfer|Send-MailMessage') 'the support bundle code has no network call (nothing leaves the PC)'
 

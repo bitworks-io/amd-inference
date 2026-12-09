@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Mock-only tests for W03 Phase A: per-start device binding, `record` and `enforce` modes (-DeviceBinding record|enforce).
+# Mock-only tests for per-start device binding, `record` and `enforce` modes (-DeviceBinding record|enforce).
 # Every fixture is synthetic (no real LUID, PnP instance, UUID or host name). The join rows are produced by the real collector
 # join function (tools/collect-vulkan-luid-join.ps1 -LibraryOnly) over synthetic observation rows, so the fixtures cannot drift
 # from what the collector can actually emit. No Vulkan, no model and no GPU work: the supervised starts run against the mock server.
@@ -64,7 +64,7 @@ function Bind($Plan,$Report,$Bar=$null){& $module {param($P,$R,$B) Resolve-FastL
 function Pick($Devices){& $module {param($D) Select-FastLlmGgmlVulkanDevice -Devices $D} $Devices}
 function Entry($Index,$Uuid,$Luid,$LuidValid,$Vendor,$Driver){[pscustomobject]@{index=$Index;deviceUuid=$Uuid;deviceLuid=$Luid;deviceLuidValid=$LuidValid;vendorId=$Vendor;driverId=$Driver}}
 
-# ---------- Phase A binding over a collector report ----------
+# ---------- Binding over a collector report ----------
 $r=Bind (New-Plan $xt 20464) (New-XtReport)
 Check ($r.status -ceq 'bound' -and $null -eq $r.reason -and $r.rawDeviceCount -eq 1 -and $r.distinctAdapterCount -eq 1 -and $r.duplicateLuidEntries -eq 0 -and $r.planMatch.name -and $r.planMatch.totalMiB -and $r.barSnapshot -ceq 'not-applicable') 'single dGPU, ReBAR on (one 20,464 MiB DEVICE_LOCAL heap): bound, plan matches'
 Check ($r.device.rawVulkanIndex -eq 0 -and $r.device.name -ceq $xt -and $r.device.deviceType -eq 2 -and $r.device.pciIds -ceq 'VEN_1002&DEV_744C&SUBSYS_00000000&REV_C8' -and $r.device.pnpInstanceId -ceq $pnpA -and $r.device.driverVersion -ceq '32.0.1.1' -and $r.device.ggmlTotalMiB -eq 20464 -and $r.device.luidMatched -eq $true) 'the bound device carries index, name, type, the most specific PCI ids, PnP id, driver version, ggml total and luidMatched'
@@ -108,11 +108,11 @@ $r=Bind (New-Plan $xt 20464) ([pscustomobject]@{devices=@((Vk 0 $luidC $uuidC 0x
 Check ($r.status -ceq 'unavailable' -and $r.reason -ceq 'no-vulkan-device' -and $r.rawDeviceCount -eq 0) 'only a CPU device (or none) is unavailable / no-vulkan-device'
 Check ((Bind (New-Plan $xt 20464) ([pscustomobject]@{})).reason -ceq 'no-vulkan-device') 'a report without devices is no-vulkan-device'
 
-# duplicate entries of one adapter: the real collector marks a shared LUID ambiguous on its vulkan hop, so Phase A reports it as such
+# duplicate entries of one adapter: the real collector marks a shared LUID ambiguous on its vulkan hop, so the binding reports it as such
 $dozen=New-Report @((Vk 0 $luidA $uuidA 0x1002 0x744c $xt 2 1),(Vk 1 $luidA $uuidA 0x1002 0x744c $xt 2 23)) @(Dx 3 $luidA 0x1002 0x744c) @(Km $luidA 3 0 0) @(Sa $pnpA $locA)
 $r=Bind (New-Plan $xt 20464) $dozen
 Check ($r.distinctAdapterCount -eq 1 -and $r.duplicateLuidEntries -eq 1 -and $r.rawDeviceCount -eq 2) 'a Dozen entry sharing the dGPU LUID is one adapter with duplicateLuidEntries 1'
-Check ($r.status -ceq 'ambiguous' -and $r.reason -ceq 'join-vulkan-ambiguous' -and $r.joinReason -ceq 'vulkan-luid-shared-by-multiple-devices' -and $null -eq $r.device) 'the collector marks both entries of a shared LUID ambiguous (vulkan hop), so the Phase A result is ambiguous / join-vulkan-ambiguous, never a guessed bound'
+Check ($r.status -ceq 'ambiguous' -and $r.reason -ceq 'join-vulkan-ambiguous' -and $r.joinReason -ceq 'vulkan-luid-shared-by-multiple-devices' -and $null -eq $r.device) 'the collector marks both entries of a shared LUID ambiguous (vulkan hop), so the binding result is ambiguous / join-vulkan-ambiguous, never a guessed bound'
 
 # invalid LUID
 $badLuid=New-Report @(Vk 0 $null $uuidA 0x1002 0x744c $xt 2 1 $false) @(Dx 3 $luidA 0x1002 0x744c) @(Km $luidA 3 0 0) @(Sa $pnpA $locA)
@@ -478,7 +478,7 @@ $readyAt=$runtimeSource.IndexOf("kind='api-smoke-only'");$identityAt=$runtimeSou
 Check ($readyAt -gt 0 -and $identityAt -gt $readyAt) 'the identity record is written only after the ready write and the last-ready record'
 
 
-# ---------- W03 Phase A enforce: the post-load check over the frozen server device-list capture (pure function) ----------
+# ---------- -DeviceBinding enforce: the post-load check over the frozen server device-list capture (pure function) ----------
 function Post($Plan,$Binding,$Capture){& $module {param($P,$B,$C) Test-FastLlmDeviceBindingPostLoad -Plan $P -Binding $B -Capture $C} $Plan $Binding $Capture}
 function New-Cap([hashtable]$Over=@{}){
     $c=[ordered]@{deviceInfoLikeLines=1;deviceInfoMalformedLines=0;deviceInfoOverflow=$false;usingDeviceLikeLines=1;usingDeviceMalformedLines=0;usingDeviceOverflow=$false;diagnostics='synthetic'
@@ -746,13 +746,13 @@ try {
     Check ($wf.exit -eq 0 -and $wf.stopperOk -and $wf.state.phase -ceq 'stopped' -and $null -eq $wf.state.failureCode -and $wf.state.identityRecord -ceq 'write-failed' -and $bt.order.Contains('identity-write')) 'a write failure at Ready is identityRecord=write-failed: the start runs on, no failure code, no state-write-failed'
     & $module {param($B) Set-Item -Path Function:script:Write-FastLlmDeviceIdentityRecord -Value $B} $saved['Write-FastLlmDeviceIdentityRecord']
 
-    # N6: a writer that reports failure by returning $false (no throw) is identityRecord=unavailable in status.json, end to end; the start is unaffected
+    # A writer that reports failure by returning $false (no throw) is identityRecord=unavailable in status.json, end to end; the start is unaffected
     & $module { function script:Write-FastLlmDeviceIdentityRecord { $script:bindTest.order.Add('identity-write-false');return $false } }
     $wu=Invoke-BindRun -Name 'record-write-false' -Binding 'record'
     Check ($wu.exit -eq 0 -and $wu.stopperOk -and $wu.state.phase -ceq 'stopped' -and $null -eq $wu.state.failureCode -and $wu.state.identityRecord -ceq 'unavailable' -and $bt.order.Contains('identity-write-false')) 'a writer that returns $false at Ready is identityRecord=unavailable in status.json: the start runs on and no failure code is set'
     & $module {param($B) Set-Item -Path Function:script:Write-FastLlmDeviceIdentityRecord -Value $B} $saved['Write-FastLlmDeviceIdentityRecord']
 
-    # N10: a throw while parsing or persisting the server device-list capture is recorded as { error = <type name> } and never touches the Ready gate
+    # A throw while parsing or persisting the server device-list capture is recorded as { error = <type name> } and never touches the Ready gate
     & $module { function script:ConvertFrom-FastLlmServerDeviceListEntries { throw (New-Object InvalidOperationException 'secret-device-list-message') } }
     $dl=Invoke-BindRun -Name 'record-devicelist-throw' -Binding 'record'
     Check ($dl.exit -eq 0 -and $dl.stopperOk -and $dl.state.phase -ceq 'stopped' -and $null -eq $dl.state.failureCode -and $dl.state.serverDeviceListCapture.error -ceq 'InvalidOperationException' -and @($dl.state.serverDeviceListCapture.PSObject.Properties.Name).Count -eq 1 -and ($dl.state|ConvertTo-Json -Depth 8) -notmatch 'secret-device-list-message') 'a device-list capture failure is serverDeviceListCapture={error=<type name>} with no exception text, and the start still reaches Ready and runs on'
@@ -811,7 +811,7 @@ try {
     Check ($autoRec.dump -ceq $autoOff.dump) 'BAR auto: record launches with the same argv and environment as off'
     Check ($autoRec.state.deviceBinding.barSnapshot -ceq 'not-available') 'BAR auto on a live start: barSnapshot is not-available because the decision carries no PnP instance'
 
-    # ================= W03 Phase A enforce =================
+    # ================= -DeviceBinding enforce =================
     Set-RealProbe $xtxReport
     $enfPass=Invoke-BindRun -Name 'enforce-pass' -Binding 'enforce'
     Check ($enfPass.exit -eq 0 -and $enfPass.stopperOk -and $enfPass.state.phase -ceq 'stopped' -and $null -eq $enfPass.state.failureCode -and $bt.probeCalls -eq 1) 'enforce: a bound device whose server device list matches reaches Ready and stops cleanly, with one collector child'
@@ -1081,7 +1081,7 @@ try {
         $okFailure=New-Object System.InvalidOperationException -ArgumentList 'device-binding-ambiguous: two candidates'
         $okFailure.Data['FastLlmFailureCode']='device-binding-ambiguous';$okFailure.Data['FastLlmReason']='DeviceBindingFailed'
         & $checkPrintBoth (& $runCliPrint (New-Object System.Management.Automation.ErrorRecord($okFailure,'FastLlmTest','NotSpecified',$null))) {param($p) $p.Count -eq 1 -and $p[0] -ceq 'device-binding-ambiguous: two candidates'} 'item 1 (b): a conforming device-binding failure prints exactly as before'
-        # Round 9b: the CLI does not trust the Data code to be clean. A RAW Data code and a message '<raw code with a ": " inside>: detail' print the fixed withheld text,
+        # The CLI does not trust the Data code to be clean. A RAW Data code and a message '<raw code with a ": " inside>: detail' print the fixed withheld text,
         # status.json gets device-binding-unavailable, and no part of the raw token appears in either. (Real catch, $failure bound to an ErrorRecord.)
         $rawCode='bad: code C:\Users\rawtoken-zq7\secret.txt'
         $rawFailure=New-Object System.InvalidOperationException -ArgumentList ($rawCode+': detail-qq9')

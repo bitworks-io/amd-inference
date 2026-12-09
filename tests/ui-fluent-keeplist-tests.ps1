@@ -2,16 +2,16 @@
 # The keep-list pin for the window script (fast-llm-ui.ps1), and three small flip-ready pins.
 # Pure: every file is parsed, never run.
 #
-# 1. Keep-list (plan D2). The window script's top-level items are: the param block, the statements before the big try, every statement in the
+# 1. Keep-list. The window script's top-level items are: the param block, the statements before the big try, every statement in the
 #    big try's body (each function definition and each other statement), and that try's finally block. The suite pins, by SHA-256 of the
 #    item's text (line endings as LF), every item the flip leaves byte for byte as it is (KEEP-IDENTICAL). Each such hash must appear exactly once.
 #    Every other item must be one of: an item the flip changes but keeps (the MODIFY list, matched by function name or a stable substring), or an
-#    item the flip deletes whole (the DELETE list, by hash, inside the 5b-delete markers). A new top-level statement fails; a one-character change in a kept item fails.
+#    item the flip deletes whole (the DELETE list, by hash, inside the flip's delete markers). A new top-level statement fails; a one-character change in a kept item fails.
 # 2. The $Window readers: every reader of $Window or $script:Window (the param declaration excluded) is one of the ALLOWED switch sites, each in
-#    its own 5b-delete block. When the flip deletes them the list is empty and the check means "no reader of $Window".
-# 3. The window title (plan D7): the shell takes it from $script:FastLlmUiFluentWindowTitle, not from the classic form.
+#    its own delete block. When the flip deletes them the list is empty and the check means "no reader of $Window".
+# 3. The window title: the shell takes it from $script:FastLlmUiFluentWindowTitle, not from the classic form.
 #
-# The blocks wrapped in the 5b marker comment lines (begin and end pairs) go in the flip PR.
+# The blocks wrapped in the flip's marker comment lines (begin and end pairs) go in the flip PR.
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2
 $root=Split-Path $PSScriptRoot -Parent
@@ -426,7 +426,7 @@ Check ($found.Count -gt 0) 'mutation check: a second reader of $script:Window in
 $found=@(Get-WindowReaderProblems $uiText)
 Check ($found.Count -eq 0) 'control: the unmodified window script passes the $Window reader check.'
 
-# --- 3. The window title (plan D7) ---------------------------------------------------------------------------------------------------------------
+# --- 3. The window title ---------------------------------------------------------------------------------------------------------------
 # The literal below comes from the classic form's Text (fast-llm-ui.ps1), written here once; the shell must carry the same text in its constant.
 $expectedTitle='Bitworks FastLLM (Preview)'
 function Get-TitleProblems([string]$ShellText){

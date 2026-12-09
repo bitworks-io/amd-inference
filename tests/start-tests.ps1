@@ -69,7 +69,7 @@ try {
     Check ($state.supervisorPolicy -eq 'auto' -and $state.supervisorCanary) 'an explicit auto and the canary flag reach the supervisor'
     Start-FastLlmServer -Plan $plan -CatalogPath $catalogPath -InstallRoot $temp -VulkanBarMitigation off | Out-Null
     Check (($state.supervisorBound -join ',') -eq 'CatalogPath,InstallRoot,LoadTimeoutSeconds,Plan') 'an explicit off is the same call as the default'
-    # W03 Phase A device binding: reaches the supervisor only when not off; off is the very same supervisor call as the default.
+    # Per-start device binding: reaches the supervisor only when not off; off is the very same supervisor call as the default.
     Start-FastLlmServer -Plan $plan -CatalogPath $catalogPath -InstallRoot $temp -DeviceBinding off | Out-Null
     Check (($state.supervisorBound -join ',') -eq 'CatalogPath,InstallRoot,LoadTimeoutSeconds,Plan' -and [string]::IsNullOrEmpty([string]$state.supervisorBinding)) 'an explicit -DeviceBinding off is exactly the default supervisor call (no DeviceBinding parameter passed)'
     Start-FastLlmServer -Plan $plan -CatalogPath $catalogPath -InstallRoot $temp -DeviceBinding record | Out-Null
@@ -156,7 +156,7 @@ try {
     Check ($null -ne $oddFailure -and [string]$oddFailure.Message -like 'serving-profile-invalid:*' -and ($state.events -notcontains 'supervisor')) 'replan-keeps-serving-profile: a plan whose serving profile is not default|long with 1|2 slots is refused, and nothing is launched'
     $state.events.Clear();$state.planBound.Clear();$state.replanParams=@{}
 
-    # replan-from-4gb-plan-json (R1): the BASE plan JSON has no requested* fields; it re-plans with no exception and keeps today's arguments.
+    # replan-from-4gb-plan-json: the BASE plan JSON has no requested* fields; it re-plans with no exception and keeps today's arguments.
     $basePlanJson=Get-Content -LiteralPath (Join-Path $root 'tests/fixtures/plan-json-base.json') -Raw | ConvertFrom-Json
     Check (-not $basePlanJson.PSObject.Properties['requestedServerPort']) 'replan-from-4gb-plan-json: the fixture carries no requestedServerPort'
     # Only the two host paths are pointed at this test's scratch install; every other property is the BASE plan's.
@@ -374,7 +374,7 @@ try {
         $specSource=Get-Content -LiteralPath (Join-Path $root 'fast-llm.ps1') -Raw
         Check ($specSource.Contains("-IgnoreUserSettings") -and -not [regex]::IsMatch($specSource,'(?i)resolvedServing\.speculation|servingOptions\.speculation|\$settings\.speculation')) 'speculation-cli: no saved or resolved setting feeds the option, so -IgnoreUserSettings and the background starts keep none'
     }
-    # M11: a malformed settings.json is said out loud by a live start, and only there. The decision is a pure function, tested in-process;
+    # A malformed settings.json is said out loud by a live start, and only there. The decision is a pure function, tested in-process;
     # a real 'start' child is never run by a mock suite (it would take the lock, write status and probe hardware).
     . (Join-Path $root 'src/FastLlm.ServingSettings.ps1')
     $malCliRoot=Join-Path $temp 'cli-malformed'
@@ -609,7 +609,7 @@ try {
     $state.fallbackPlan=$null
     $state.fresh=$savedFresh;$state.supervisorFailures.Clear();$state.events.Clear()
 
-    # ================= the API key in Start-FastLlmServer: fail closed, and the same key for the stand-in start (W3) =================
+    # ================= the API key in Start-FastLlmServer: fail closed, and the same key for the stand-in start =================
     # A fake protector and a generated marker key (never a real key). The mocked supervisor records which key each run was given.
     $keyProtector=@{
         Protect={ param([byte[]]$Bytes) $out=New-Object 'System.Collections.Generic.List[byte]';$out.AddRange([byte[]](0x46,0x4B,0x31));foreach($b in $Bytes){$out.Add([byte]($b -bxor 0x5A))};return ,($out.ToArray()) }
@@ -640,17 +640,17 @@ try {
         $outcome=Invoke-KeyStart $plan $savedFresh @() 'on'
         Check ($null -eq $outcome.failure -and ($state.supervisorKeys -join ',') -ceq $keyId -and ($state.supervisorBound -join ',') -ceq 'ApiKeyHolder,CatalogPath,InstallRoot,LoadTimeoutSeconds,Plan' -and ($state.events -join ',') -ceq 'hash,reprobe,supervisor') 'api key on: the start reads the store and hands the supervisor the stored key (and nothing else changes)'
         Check (($state.planBound -join ';') -cnotmatch '(?i)key' -and ($state.observed | ConvertTo-Json -Depth 12) -cnotmatch 'LEAKMARKER|apiKey') 'api key on: the planner is called without anything about the key, and the plan carries none'
-        # W3: the HIP start fails; the one stand-in start gets the same key.
+        # The HIP start fails; the one stand-in start gets the same key.
         $outcome=Invoke-KeyStart $autoHip $autoHip @((New-FallbackTestFailure 'hip-dll-missing' 'HipDllFailed')) 'on'
-        Check ($null -eq $outcome.failure -and $state.supervisorPlans.Count -eq 2 -and $state.supervisorPlans[1].fallback.applied -and ($state.supervisorKeys -join ',') -ceq ($keyId+','+$keyId)) 'W3: the stand-in (fallback) start is given the same key as the failed HIP start'
+        Check ($null -eq $outcome.failure -and $state.supervisorPlans.Count -eq 2 -and $state.supervisorPlans[1].fallback.applied -and ($state.supervisorKeys -join ',') -ceq ($keyId+','+$keyId)) 'stand-in key: the stand-in (fallback) start is given the same key as the failed HIP start'
         $outcome=Invoke-KeyStart $autoHip $autoHip @((New-FallbackTestFailure 'hip-dll-missing' 'HipDllFailed')) ''
-        Check ($null -eq $outcome.failure -and ($state.supervisorKeys -join ',') -ceq 'none,none') 'W3: without the flag neither start gets a key'
+        Check ($null -eq $outcome.failure -and ($state.supervisorKeys -join ',') -ceq 'none,none') 'stand-in key: without the flag neither start gets a key'
         # The first failure's text is printed on the stand-in line: a key in it is scrubbed.
         $leakyFirst=New-Object InvalidOperationException("simulated start failure that quotes $keyMarker (api_keys: ****7_x)")
         $leakyFirst.Data['FastLlmFailureCode']='hip-dll-missing';$leakyFirst.Data['FastLlmReason']='HipDllFailed'
         $outcome=Invoke-KeyStart $autoHip $autoHip @($leakyFirst) 'on'
         $standInLine=@($fallbackHost | Where-Object { $_ -like '*Started the Vulkan setup instead*' })
-        Check ($null -eq $outcome.failure -and $standInLine.Count -eq 1 -and $standInLine[0] -cnotmatch 'LEAKMARKER|7_x' -and $standInLine[0] -cmatch '<api-key>') 'W2: the console line of the stand-in start prints the first failure with the key scrubbed'
+        Check ($null -eq $outcome.failure -and $standInLine.Count -eq 1 -and $standInLine[0] -cnotmatch 'LEAKMARKER|7_x' -and $standInLine[0] -cmatch '<api-key>') 'scrub: the console line of the stand-in start prints the first failure with the key scrubbed'
         # An API key failure of the HIP start is never answered with the stand-in: another setup cannot fix the key.
         foreach($keyCode in @('api-key-not-enforced','api-key-listener-not-verified','api-key-invalid')){
             $keyFailure=New-FallbackTestFailure $keyCode 'ApiKeyFailed'
@@ -661,7 +661,7 @@ try {
         $state.beforeSupervisorFailure={ [IO.File]::WriteAllBytes($keyStorePath,[byte[]](1,2,3)) }.GetNewClosure()
         $outcome=Invoke-KeyStart $autoHip $autoHip @((New-FallbackTestFailure 'hip-dll-missing' 'HipDllFailed')) 'on'
         $state.beforeSupervisorFailure=$null
-        Check ($null -ne $outcome.failure -and $outcome.failure.Data['FastLlmFailureCode'] -ceq 'api-key-unavailable' -and $state.supervisorPlans.Count -eq 1 -and ($state.supervisorKeys -join ',') -ceq $keyId -and $outcome.failure.Data['FastLlmFallbackAttempted'] -eq $true) 'W3: when the key cannot be read for the stand-in start, it is refused (api-key-unavailable); the stand-in never starts without the key'
+        Check ($null -ne $outcome.failure -and $outcome.failure.Data['FastLlmFailureCode'] -ceq 'api-key-unavailable' -and $state.supervisorPlans.Count -eq 1 -and ($state.supervisorKeys -join ',') -ceq $keyId -and $outcome.failure.Data['FastLlmFallbackAttempted'] -eq $true) 'stand-in key: when the key cannot be read for the stand-in start, it is refused (api-key-unavailable); the stand-in never starts without the key'
         # Fail closed: flag on and the store unreadable or missing: typed refusal before any check, probe or launch.
         $outcome=Invoke-KeyStart $plan $savedFresh @() 'on'
         Check ($null -ne $outcome.failure -and $outcome.failure.Data['FastLlmFailureCode'] -ceq 'api-key-unavailable' -and $outcome.failure.Data['FastLlmReason'] -ceq 'ApiKeyFailed' -and $state.events.Count -eq 0 -and $state.supervisorPlans.Count -eq 0 -and $outcome.failure.Message -cnotmatch 'LEAKMARKER') 'fail closed: -ApiKey on with an unreadable store is api-key-unavailable before any hash, probe or launch'
@@ -966,7 +966,7 @@ try {
     Check ((Get-NdCode $f) -ceq 'api-key-unavailable' -and -not $script:nd.log.Contains('hardware') -and -not $script:nd.log.Contains('start')) 'switch-start: with switching allowed an unreadable key store is still api-key-unavailable before anything runs (never a keyless start)'
     $script:ndKeyUnreadable=$false; $script:ndApiKey='off'
     $script:ndSwitchAllowed=$false
-    # -- W03 Phase A: the CLI passes -DeviceBinding only when it is not off (an off start calls Start-FastLlmServer exactly as before)
+    # -- Device binding: the CLI passes -DeviceBinding only when it is not off (an off start calls Start-FastLlmServer exactly as before)
     Reset-Nd
     $f=Invoke-NdStart $false
     Check ($null -eq $f -and ($script:nd.startBound -join ',') -ceq 'CatalogPath,InstallRoot,LoadTimeoutSeconds,Plan,VulkanBarMitigation' -and $script:nd.startBar -ceq 'auto') 'default start: Start-FastLlmServer is called without -DeviceBinding and always forwards -VulkanBarMitigation auto'
@@ -977,7 +977,7 @@ try {
     Reset-Nd; $script:ndDeviceBinding='record'
     $f=Invoke-NdStart $false
     Check ($null -eq $f -and ($script:nd.startBound -join ',') -ceq 'CatalogPath,DeviceBinding,InstallRoot,LoadTimeoutSeconds,Plan,VulkanBarMitigation') '-DeviceBinding record: Start-FastLlmServer receives it'
-    # -- W03 Phase A enforce: the CLI passes it on, and a DeviceBindingFailed failure is NEVER retried, re-planned, recovered or model-swapped
+    # -- -DeviceBinding enforce: the CLI passes it on, and a DeviceBindingFailed failure is NEVER retried, re-planned, recovered or model-swapped
     foreach($recoveryAllowed in @($false,$true)){
         Reset-Nd; $script:ndDeviceBinding='enforce'; $script:nd.recovery=$recoveryAllowed; $script:nd.startQueue.Enqueue('DeviceBindingFailed')
         $f=Invoke-NdStart $false

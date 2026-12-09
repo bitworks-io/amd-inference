@@ -220,12 +220,12 @@ Check ($decision.canProceed -and @($decision.advisoryWarnings).Count -eq 1) 'Amb
 
 $cli=Get-Content -LiteralPath (Join-Path $root 'fast-llm.ps1') -Raw
 $ui=Get-Content -LiteralPath (Join-Path $root 'fast-llm-ui.ps1') -Raw
-# ---- 5a: fluent twins. A twin reads only the Fluent source (src/FastLlm.UiFluent*.ps1) and compares it to literals taken from the classic check next to it; the classic
+# ---- Fluent twins. A twin reads only the Fluent source (src/FastLlm.UiFluent*.ps1) and compares it to literals taken from the classic check next to it; the classic
 # check is also the unconditional literal == classic check where it holds the same literals (it is a Contains on the window script, so a missing anchor fails it).
 # Where the Fluent design differs from the classic fact, the twin pins the Fluent shape and says so beside it (status line wraps instead of an ellipsis with a tooltip;
 # the Switch refusal shows on the Models page; the Copy full output name is 'Copy full output (Activity)'; the Open chat row of the Home table has no classic literal).
 # Each twin passes the real source (the
-# control) and fails each mutant, a copy of the source with one plausible regression. The classic checks sit between 5b-delete markers: the flip deletes exactly those.
+# control) and fails each mutant, a copy of the source with one plausible regression. The classic checks sit between the flip's delete markers: the flip deletes exactly those.
 function Test-FluentTwin([string]$Name,[string]$Source,[scriptblock]$Predicate,[System.Collections.IDictionary]$Mutants){
     Check ([bool](& $Predicate $Source)) "fluent twin: $Name (control: the unmutated source passes)"
     foreach($mutantName in $Mutants.Keys){
@@ -474,7 +474,7 @@ $rawSettings = Get-Content -LiteralPath (Join-Path $roundRoot 'settings.json') -
 Check ($rawSettings.vulkanBarMitigation -ceq 'auto' -and $rawSettings.updateCheck -ceq 'off' -and $rawSettings.updateChannel -ceq 'canary' -and $rawSettings.futureKey -ceq 'keep') 'a UI write preserves update keys and unknown keys'
 Remove-Item -LiteralPath $roundRoot -Recurse -Force
 
-# Twin: the Fluent window takes its title from the shell constant (D7), which holds the classic literal.
+# Twin: the Fluent window takes its title from the shell constant, which holds the classic literal.
 Test-FluentTwin 'the Fluent window title is Bitworks FastLLM (Preview), from the shell constant' (Get-FluentSrc 'UiFluentShell') {
     param($s)
     $s.Contains("`$script:FastLlmUiFluentWindowTitle = 'Bitworks FastLLM (Preview)'") -and $s.Contains('$windowTitle = [string] $script:FastLlmUiFluentWindowTitle') -and -not $s.Contains('lab alpha')
@@ -520,7 +520,7 @@ $uiRows = @(
 $shownRows = @(Get-FastLlmInstalledComponentRows -Inventory $uiRows)
 Check ($shownRows.Count -eq 1 -and $shownRows[0].id -ceq 'a' -and $shownRows[0].label -ceq 'a (engine, v1) - 1.0 MiB') 'the Components window lists only installed components, with their sizes'
 Check (@(Get-FastLlmInstalledComponentRows -Inventory @()).Count -eq 0) 'no installed components gives an empty list'
-Check ($script:FastLlmExperimentalParagraph -like '*Bitworks has not reproduced*' -and $script:FastLlmExperimentalParagraph -like '*pinned hash*') 'the paragraph the checkbox confirms is the spec 2.7 text'
+Check ($script:FastLlmExperimentalParagraph -like '*Bitworks has not reproduced*' -and $script:FastLlmExperimentalParagraph -like '*pinned hash*') 'the paragraph the checkbox confirms is the experimental-recipe text'
 
 # The window: the checkbox, its confirmation (Yes/No, default No), the Components list with Remove, and no recipe chooser.
 Check ($ui.Contains('$experimentalBox.Add_CheckedChanged')) 'the experimental community components box is wired to its change handler'
@@ -755,7 +755,7 @@ Test-FluentTwin 'the empty component list says engine components' $fluentSrc.Mod
 } ([ordered]@{
     'the empty list says community components' = { param($t) $t.Replace('No engine components are installed.','No community components are installed.') }
 })
-# Fluent shape by design (lead: cite the choice): spec section 3 goal G5 and section 6.12 T6 (no clipped text; trimming only where a tooltip carries the full text).
+# Fluent shape by design: no clipped text; trimming only where a tooltip carries the full text.
 # The Fluent pages wrap the status line instead (built in #86).
 Test-FluentTwin 'a long status line keeps its full text: every page status is a wrapping text block that receives the composed line and carries it as its name' $fluentAll {
     param($t)
@@ -1565,7 +1565,7 @@ Check ($null -eq (Get-FastLlmUiChatUrl -Status $chatOnIdle)) 'chat-url-only-when
 Check ($null -eq (Get-FastLlmUiChatUrl -Status $null)) 'chat-url-only-when-on: no status gives null'
 Check ($null -eq (Get-FastLlmUiChatUrl -Status ([pscustomobject]@{active=$true;chatPage='on'}))) 'chat-url-only-when-on: an active run without an endpoint gives null'
 Check ($null -eq (Get-FastLlmUiChatUrl -Status ([pscustomobject]@{active=$true;endpoint='http://127.0.0.1:18181/v1';chatPage='ON'}))) 'chat-url-only-when-on: only the exact value on counts'
-# old-status-without-new-fields (R1): a status from the 4 GB release has no thinking and no chatPage field; no URL, no exception under StrictMode.
+# old-status-without-new-fields: a status from the 4 GB release has no thinking and no chatPage field; no URL, no exception under StrictMode.
 $oldRunning=[pscustomobject]@{active=$true;phase='ready';endpoint='http://127.0.0.1:8080/v1';modelId='m'}
 Check ($null -eq (Get-FastLlmUiChatUrl -Status $oldRunning)) 'old-status-without-new-fields: a running status with no thinking or chatPage field gives no chat URL'
 Check ((Get-FastLlmUiChatPageOffNote -Port 18181) -ceq "If the chat page still appears after you turn it off, clear the browser's site data for 127.0.0.1:18181.") 'the turn-off note names the browser site data and the current port'
@@ -1633,7 +1633,7 @@ Test-FluentTwin 'the Settings page carries the chat privacy line' $fluentSrc.Set
 })
 Check ($uiText.Contains('$script:servingSettingsNotice=Get-FastLlmUiMalformedSettingsNotice') -and $uiText.Contains('$lines+=[string]$script:servingSettingsNotice')) 'a foreground start shows the same malformed settings notice as the background start'
 Remove-Item -LiteralPath $malRoot -Recurse -Force
-# I1: Open chat follows the ready run, foreground or background.
+# Open chat follows the ready run, foreground or background.
 $fgReadyOn=[pscustomobject]@{active=$true;phase='ready';endpoint='http://127.0.0.1:18181/v1';chatPage='on'}
 $fgReadyOff=[pscustomobject]@{active=$true;phase='ready';endpoint='http://127.0.0.1:18181/v1';chatPage='off'}
 $fgLoadingOn=[pscustomobject]@{active=$true;phase='loading';endpoint='http://127.0.0.1:18181/v1';chatPage='on'}
@@ -1654,7 +1654,7 @@ Check (-not $chatState.enabled -and $null -eq $chatState.url) 'chat-button: noth
 $chatState=Get-FastLlmUiChatButtonState -Status $fgReadyOn -ForegroundChildActive $false -BackgroundObservation $null
 Check (-not $chatState.enabled -and $null -eq $chatState.url) 'chat-button: after the child exits (no child, no background) the URL is cleared'
 
-# I2: which actions are usable.
+# Which actions are usable.
 $a=Get-FastLlmUiActionAvailability -LaunchInProgress $true -Serving $false -SideStepActive $false -BackgroundOccupied $false
 Check (-not $a.settings -and -not $a.apiCheck -and -not $a.saveBundle -and $a.openLogs -and $a.connectApp -and $a.downloadedModels) 'availability: during a launch or install only logs, Connect and models stay usable'
 $a=Get-FastLlmUiActionAvailability -LaunchInProgress $false -Serving $true -SideStepActive $false -BackgroundOccupied $false
@@ -1672,7 +1672,7 @@ Check ((Get-FastLlmUiSettingsSavedNote -RunActive $true -Before $before -After (
 Check ((Get-FastLlmUiSettingsSavedNote -RunActive $true -Before $before -After ([pscustomobject]@{serverPort=8080;thinking='off';chatPage='off'})) -ceq 'The new thinking setting applies at the next start.') 'settings note: thinking during a run'
 Check ((Get-FastLlmUiSettingsSavedNote -RunActive $true -Before $before -After ([pscustomobject]@{serverPort=8080;thinking='auto';chatPage='on'})) -ceq 'The new chat page setting applies at the next start.') 'settings note: chat page during a run'
 Check ((Get-FastLlmUiSettingsSavedNote -RunActive $false -Before $before -After ([pscustomobject]@{serverPort=9090;thinking='auto';chatPage='off'})) -ceq 'Settings saved.') 'settings note: no run gives Settings saved.'
-# M6: the API URL is rebuilt on loopback from the parsed port.
+# The API URL is rebuilt on loopback from the parsed port.
 Check ((Get-FastLlmUiApiUrl -Status ([pscustomobject]@{active=$true;endpoint='http://example.invalid:18181/v1'}) -Settings $savedSettings) -ceq 'http://127.0.0.1:18181/v1') 'api-url: a non-loopback endpoint in the status still yields 127.0.0.1'
 Check ((Get-FastLlmUiApiUrl -Status ([pscustomobject]@{active=$true;endpoint='http://evil.example:18181/other'}) -Settings $savedSettings) -ceq 'http://127.0.0.1:18181/v1') 'api-url: a hostile endpoint host and path are dropped'
 # The window wires the helpers: the ready branch of the foreground timer and the background status both call the chat helper, and side steps use their own slot.
@@ -1895,7 +1895,7 @@ Test-FluentTwin 'the Settings page has the Allow switching models box, saved und
 
 # ---- the Settings dialog scrolls; Save and Cancel stay pinned and the dialog is capped to the screen's working area ----
 
-# ---- N3: the gap between two runs of a switch, and the switch line under a serving status ----
+# ---- The gap between two runs of a switch, and the switch line under a serving status ----
 function SwStatus([string]$Phase,$Block,[bool]$SwitchAllowed=$true,[bool]$Active=$true,[string]$StopReason=''){
     $document=[ordered]@{ runId=('a'*32); phase=$Phase; active=$Active; modelId='model-a' }
     if($SwitchAllowed){ $document.switchAllowed=$true }
@@ -2028,7 +2028,7 @@ Test-FluentTwin 'the picker rows are computed once, in the open function, in no 
     'the call runs inside a click handler' = { param($t) $t.Replace('$picker=Get-FastLlmUiSwitchPickerModel','$null = $script:b.Add_Click({ Get-FastLlmUiSwitchPickerModel -InstallRoot 1 }); $picker=$null; $picker=Get-FastLlmUiSwitchPickerModel') }
     'the call is not guarded by the Switch button' = { param($t) $t.Replace('if ([bool] $script:switchButton.Enabled) {','if ($true) {') }
 })
-# Fluent shape by design (lead: cite the choice): spec section 6.1 parity table moves Switch model to the Models page, and the Models page (#102) shows the
+# Fluent shape by design: Switch model moves to the Models page, and the Models page (#102) shows the
 # request's refusal on its own polite message line.
 # Design difference: the classic Switch button shows a failure through ShowFailure; the Fluent Switch action shows the request's refusal text on the Models page
 # message line (Invoke-FastLlmUiSwitchPick returns it), and only a failure while the page opens goes through ShowFailure. This twin pins the Fluent shape.
@@ -2291,7 +2291,7 @@ try {
 }
 
 # Source pins in the window.
-# Fluent shape by design (lead: cite the choice): spec section 6.1 puts Copy full output both in the failure message and in the Activity header (Home, #86),
+# Fluent shape by design: Copy full output is both in the failure message and in the Activity header (Home, #86),
 # so the Activity header button carries its own name, 'Copy full output (Activity)', starting with the classic name.
 Test-FluentTwin 'the Copy full output control has an accessible name that starts with the classic name' $fluentSrc.Home {
     param($t)

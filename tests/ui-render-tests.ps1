@@ -84,7 +84,7 @@ if($modelsMatch.Success -and $listMatch.Success){
     Check ($notInMarkup.Count -eq 0) "the Initialize list names no element that is not in the Models markup (extra: $($notInMarkup -join ', '))"
     Check (@('Bd','Hd','Arrow','Body','Bar'|Where-Object{$modelsPageNames -contains $_}).Count -eq 0) 'the Models page names hold no template part name'
 }
-# The clipped rule's arithmetic (pure, any OS; the derivation is in the harness above Get-UiTextGapBound). The planted numbers are the PR 3c CI rounds' own.
+# The clipped rule's arithmetic (pure, any OS; the derivation is in the harness above Get-UiTextGapBound). The planted numbers are the ones CI measured.
 function Test-UiNear([double]$A,[double]$B){return ([Math]::Abs($A-$B) -lt 0.0000001)}
 Check (Test-UiNear (Get-UiTextGapBound 1.0 $true 0) 0.500001) 'gap bound: half a device pixel is 0.5 DIP at live scale 1.0'
 Check (Test-UiNear (Get-UiTextGapBound 1.25 $true 0) 0.400001) 'gap bound: half a device pixel is 0.4 DIP at live scale 1.25'
@@ -93,11 +93,11 @@ Check (Test-UiNear (Get-UiTextGapBound 2.0 $true 0) 0.250001) 'gap bound: half a
 Check (Test-UiNear (Get-UiTextGapBound 1.25 $false 0) 0.000001) 'gap bound: without layout rounding only the float noise is left'
 Check (Test-UiNear (Get-UiTextGapBound 1.25 $true 12) 0.400001) 'gap bound: a margin of whole pixels (12 DIP = 15 px at 1.25) adds nothing'
 Check (Test-UiNear (Get-UiTextGapBound 1.25 $true 10.2) 0.600001) 'gap bound: a margin off the pixel grid (10.2 DIP = 12.75 px, rounded to 10.4) adds its own rounding'
-# Round 2, NoWrap 'Driver guidance': one ideal width (97.2 to 97.5) is 97.0 on the live block's grid (scale 1.0) and 97.6 on the clone's (the case scale 1.25).
-Check ((Test-UiNear (Get-UiRoundedLayoutValue 97.3 1.0) 97.0) -and (Test-UiNear (Get-UiRoundedLayoutValue 97.3 1.25) 97.6)) 'round 2: an ideal width of 97.3 rounds to 97.0 at scale 1.0 and to 97.6 at scale 1.25'
-Check ((Get-UiRoundedLayoutValue 97.3 1.25) -gt ((Get-UiRoundedLayoutValue 97.3 1.0)+0.5)) 'round 2: the clone rounded at the case scale is more than 0.5 above the live block (the false positive)'
+# The second CI run, NoWrap 'Driver guidance': one ideal width (97.2 to 97.5) is 97.0 on the live block's grid (scale 1.0) and 97.6 on the clone's (the case scale 1.25).
+Check ((Test-UiNear (Get-UiRoundedLayoutValue 97.3 1.0) 97.0) -and (Test-UiNear (Get-UiRoundedLayoutValue 97.3 1.25) 97.6)) 'second CI run: an ideal width of 97.3 rounds to 97.0 at scale 1.0 and to 97.6 at scale 1.25'
+Check ((Get-UiRoundedLayoutValue 97.3 1.25) -gt ((Get-UiRoundedLayoutValue 97.3 1.0)+0.5)) 'second CI run: the clone rounded at the case scale is more than 0.5 above the live block (the false positive)'
 Check ((Get-UiTextGapState (97.3-(Get-UiRoundedLayoutValue 97.3 1.0)) (Get-UiTextGapBound 1.0 $true 0) $false) -ceq 'ok') 'the unrounded clone is inside the bound of the live block for the same width'
-Check ((Test-UiNear (Get-UiRoundedLayoutValue 18.62 1.0) 19.0) -and (Test-UiNear (Get-UiRoundedLayoutValue 18.62 1.25) 18.4) -and (Test-UiNear (Get-UiRoundedLayoutValue 37.24 1.5) (56.0/1.5))) 'round 2: the line heights 18.62 and 37.24 give the logged 19.0, 18.4 and 37.3'
+Check ((Test-UiNear (Get-UiRoundedLayoutValue 18.62 1.0) 19.0) -and (Test-UiNear (Get-UiRoundedLayoutValue 18.62 1.25) 18.4) -and (Test-UiNear (Get-UiRoundedLayoutValue 37.24 1.5) (56.0/1.5))) 'second CI run: the line heights 18.62 and 37.24 give the logged 19.0, 18.4 and 37.3'
 # The bound holds for every ideal size at every live scale (a rounded live size is never further than the bound from the ideal one), and it is tight:
 # at scale 1.25 a gap of 0.45 DIP is more than half a device pixel.
 $sweepBad=0
@@ -110,12 +110,12 @@ foreach($liveScale in 1.0,1.25,1.5,2.0){
 }
 Check ($sweepBad -eq 0) "an ideal size is never further than the bound from its layout-rounded size (4000 sizes at each of 4 scales, outside: $sweepBad)"
 Check ((Get-UiTextGapState 0.45 (Get-UiTextGapBound 1.0 $true 0) $false) -ceq 'ok' -and (Get-UiTextGapState 0.45 (Get-UiTextGapBound 1.25 $true 0) $false) -ceq 'over') 'the bound follows the live scale: 0.45 DIP is inside it at 1.0 and above it at 1.25'
-# Real clipping stays above the bound: round 1's NoWrap caption (645.1 wide in a 505.0 slot) and a fixed-width box (also with an explicit size).
+# Real clipping stays above the bound: the first CI run's NoWrap caption (645.1 wide in a 505.0 slot) and a fixed-width box (also with an explicit size).
 Check ((Get-UiTextGapState (645.1-505.0) (Get-UiTextGapBound 1.0 $true 0) $false) -ceq 'over') 'a NoWrap caption wider than its slot is above the bound'
 Check ((Get-UiTextGapState (400.0-60.0) (Get-UiTextGapBound 1.0 $true 0) $true) -ceq 'over') 'text wider than its explicit width is above the bound'
 Check ((Get-UiTextGapState 0.6 (Get-UiTextGapBound 1.0 $true 0) $false) -ceq 'over') 'a gap of 0.6 DIP at live scale 1.0 is above the bound'
 Check ((Get-UiTextGapState (-8.0) (Get-UiTextGapBound 1.0 $true 0) $true) -ceq 'sized' -and (Get-UiTextGapState (-8.0) (Get-UiTextGapBound 1.0 $true 0) $false) -ceq 'under') 'a clone smaller than the live block is sized with an explicit size and under without one'
-# Wrapping text is measured at the live desired text width plus the bound: round 1's one-line caption (171.0 for 171.x) fits, and round 2's
+# Wrapping text is measured at the live desired text width plus the bound: the first CI run's one-line caption (171.0 for 171.x) fits, and the second run's
 # ConnectAgentWarningText (desired 511.0, arranged 533.0) is no longer measured wider than the live block (534.0).
 $nan=[double]::NaN
 $infinite=[double]::PositiveInfinity
@@ -168,7 +168,7 @@ foreach($ln in $linkExpect.Keys){
 }
 Check ($selfText.Contains("'Nested','LinkClipped','LinkOutside'){")) 'the negative case list runs both Hyperlink pages'
 Check ($selfText.Contains('-eq 54) ("the render folder holds 54 Test.* PNGs')) 'the Test.* PNG count includes the two Hyperlink pages'
-# PR 4a CI round 1, the LinkClipped miss: a block whose only content is a Hyperlink has an empty Text on Windows, so its clone measured as nothing and the 60-wide NoWrap
+# The LinkClipped miss: a block whose only content is a Hyperlink has an empty Text on Windows, so its clone measured as nothing and the 60-wide NoWrap
 # link was never reported clipped. The clone now takes the text of the inlines when Text is empty. Pure checks over the object shape (a Run has Text, a Hyperlink or Span has Inlines).
 $planRun=[pscustomobject]@{Text='This link text is much too long'}
 $planLink=[pscustomobject]@{Inlines=@($planRun)}
@@ -186,7 +186,7 @@ Check ((@(Sort-UiReadingRows $planRows|ForEach-Object{$_.Name}) -join ',') -ceq 
 Check ((@(Sort-UiReadingRows @($planRows[0]))|Measure-Object).Count -eq 1 -and @(Sort-UiReadingRows @()).Count -eq 0) 'the reading sort keeps one stop and none'
 $dlgOrderText=[regex]::Match($selfText,'(?sm)^function Test-DialogReadingOrder.*?\r?\n}\r?\n').Value
 Check ($dlgOrderText.Contains("Get-UiTabRegion `$el `$built.Content @('DlgBodyScroll')") -and $dlgOrderText.Contains('Sort-UiReadingRows')) 'the dialog reading order sorts by the body scroll region first'
-Check ([regex]::Matches($selfText,"-TabRegions @\('DlgBodyScroll'\)").Count -eq 3) 'every dialog render call that checks tab order (the 4a box case, the 4b case and the reading-order walk) names the body scroll as a tab region'
+Check ([regex]::Matches($selfText,"-TabRegions @\('DlgBodyScroll'\)").Count -eq 3) 'every dialog render call that checks tab order (the message box case, the fluent dialog case and the reading-order walk) names the body scroll as a tab region'
 Check ($selfText.Contains('$alignVisuals=Get-UiVisualElements $built.Content') -and $selfText.Contains('$texts=@($alignVisuals|Where-Object{$_ -is [System.Windows.Controls.TextBlock]})') -and -not [regex]::IsMatch($selfText,'Get-UiVisualElements \$built\.Content\s*\|')) 'the chooser header check takes the visual list into a variable before piping it (a piped list is one array object and finds no text)'
 if($script:failures.Count -gt 0){throw ('FAIL: '+($script:failures -join '; '))}
 $onWindows=($PSVersionTable.PSVersion.Major -le 5) -or [bool](Get-Variable -Name IsWindows -ValueOnly -ErrorAction SilentlyContinue)
@@ -856,7 +856,7 @@ $script:modelsFx=New-ModelsRenderFixture 'long'
 Test-PageReadingOrder 'Models' 'FastLlm.Models' 'FastLlm.ModelsReading' $modelsPrepare 12 @('ModelsSwitchList')
 Write-Host ('INFO: Tools, Connect and Models reading order of 9 cases took {0:N1} s' -f $orderSw.Elapsed.TotalSeconds)
 
-# ---- The Settings page (PR 3c): the fluent replacement for settings-dialog-render-tests (the table is in the PR body).
+# ---- The Settings page: the fluent replacement for settings-dialog-render-tests (the table is in the PR body).
 # The serving settings and the sign-in view are fixtures over the real functions; the page, its bindings, its reasons and its Enter are the product's.
 # The harness wraps a page in a ScrollViewer with unlimited height, so a bounded page height (the window's) is set in the prepare step: row 0 (the page's own
 # ScrollViewer) then fills what the footer leaves, and the footer is always in view, as in the app. Tab regions: the page's scroll content first, the footer last.
@@ -930,7 +930,7 @@ function Get-SettingsEffective($Fx){
     return $eff
 }
 # The authored Settings elements that must NOT be shown for a fixture (the unavailable line is judged on its own): the Embeddings rows unless the probe says available or
-# the saved value is on (A4), the port row unless Embeddings is on (A2), the inline message unless the ports are equal (A3), the Long reason line unless Long is disabled.
+# the saved value is on, the port row unless Embeddings is on, the inline message unless the ports are equal, the Long reason line unless Long is disabled.
 function Get-SettingsExpectedHidden($Fx){
     $eff=Get-SettingsEffective $Fx
     $hid=New-Object System.Collections.ArrayList
@@ -985,7 +985,7 @@ function Get-UiRegionInk([string]$PngPath,$Rect,[double]$Scale){
         return [int]($w*$h-$mode)
     }finally{$stream.Dispose()}
 }
-# PR 3c CI round 1 (F6): a selection box shows its selection when a non-empty selected string reaches the box's own presenter (a TextBlock or the ContentPresenter that
+# A selection box shows its selection when a non-empty selected string reaches the box's own presenter (a TextBlock or the ContentPresenter that
 # holds the string), whichever template draws it. An empty or missing selection is never drawn. The ink check below still judges the pixels of the box's own rectangle.
 function Test-UiSelectionDrawn($Box){
     $selected=[string]$Box.SelectedItem
@@ -1011,7 +1011,7 @@ $plantedBox.SelectedIndex=0
 Check (-not (Test-UiSelectionDrawn $plantedBox)) 'planted: a box whose selected text is empty is not drawn'
 $plantedBox.SelectedIndex=-1
 Check (-not (Test-UiSelectionDrawn $plantedBox)) 'planted: a box with no selection is not drawn'
-# The settings-dialog-render replacements (5a): the classic dialog's reading-order fact (the switching controls below the sign-in controls) has a fluent meaning of its own,
+# The settings-dialog-render replacements: the classic dialog's reading-order fact (the switching controls below the sign-in controls) has a fluent meaning of its own,
 # the order of the page. A chain lists names top to bottom; Tops maps each shown name to its top edge in the page (a name that is not shown is left out and skipped).
 # Each shown name must not start above the shown name before it (0.5 DIP of rounding). Returns the problems.
 function Get-UiOrderProblems([string[]]$Chain,$Tops){
@@ -1071,7 +1071,7 @@ function Test-SettingsCase([string]$Kind,$case){
     if([double]$case.textScale -ge 2.25 -and [int]$case.width -eq 640){
         Check ([double]$scroll.ExtentHeight -gt [double]$scroll.ViewportHeight) "at text 2.25 the Settings content needs scrolling at ${label} (extent $($scroll.ExtentHeight), viewport $($scroll.ViewportHeight))"
     }
-    # The PR 3c plan, Task 4, Layout: "Row 1 is the **footer**, outside the scroll, so Save and Discard are always in view (today's docked button row)".
+    # The layout: row 1 is the footer, outside the scroll, so Save and Discard are always in view (today's docked button row).
     # That is the requirement, so it is checked in EVERY Settings case: the whole footer is shown, inside the window and outside the scroll viewer. The plan does
     # not ask for the Server group to fit the viewport (with the Fluent control styles it is 585 DIP tall and starts 98 DIP down a 623 DIP viewport at 1000x680,
     # so it scrolls), so the earlier check of that, which a test builder added for the three 1000x680 cases only, is replaced by this one.
@@ -1091,7 +1091,7 @@ function Test-SettingsCase([string]$Kind,$case){
     Check $keyOk "the key box shows the right caption and state for the $Kind fixture at ${label} (name='$([System.Windows.Automation.AutomationProperties]::GetName($e['SettingsKeyBox']))' checked=$keyChecked)"
     # the three value boxes hold the saved values and a selection
     Check ([string]$e['SettingsPortBox'].Text -ceq ([int]$fx.override.serverPort).ToString() -and [int]$e['SettingsThinkingBox'].SelectedIndex -ge 0 -and [int]$e['SettingsIdleBox'].SelectedIndex -ge 0) "Port shows the saved port and Thinking and the idle stop have a selection at $label (port='$($e['SettingsPortBox'].Text)' thinking=$($e['SettingsThinkingBox'].SelectedIndex) idle=$($e['SettingsIdleBox'].SelectedIndex))"
-    # Fluent shape by design (lead: cite the choice): spec section 6.1 sets the Settings layout, and the Settings page (#103) puts the switching box in the Server
+    # Fluent shape by design: the Settings page (#103) puts the switching box in the Server
     # group, above the Starting group's sign-in toggle; its render map replaced the classic 'switching below sign-in' with the reading-order rule and this page order.
     # settings-dialog-render, replaced: the captions of the controls the dialog's checks required (the key box above), the sign-in lines, and the page order
     $captionBad=@()
@@ -1215,7 +1215,7 @@ Test-PageReadingOrder 'Settings with the additions' 'FastLlm.Settings' 'FastLlm.
 $script:settingsKind='notset'
 $script:settingsOverride=$null
 
-# ---- PR 4a: the dialogs (message box kinds and icons, the side result, the driver guidance). Each dialog is built by the product's own functions with
+# ---- The dialogs (message box kinds and icons, the side result, the driver guidance). Each dialog is built by the product's own functions with
 # Show-FastLlmUiFluentDialog shadowed to capture it (nothing is shown); its body and footer Grid is taken off the dialog Window and rendered like a page, at the dialog's
 # own width capped at the case width. The shell Window's style resources are merged in the prepare step (as for the shell render), so these cases do not depend on the
 # harness carrying them. This block runs before the shell block, which leaves a stand-in window in $script:FastLlmUiFluent.
@@ -1235,7 +1235,7 @@ Check ($dlgCases.Count -eq 12) 'the dialog grid is 3 themes x 2 window sizes x 2
 $dlgShort='Remove the model? It is deleted from this PC.'
 $dlgLong=((1..40|ForEach-Object{"Line $_ of a long box body that is long enough to wrap at large text sizes and to scroll inside the dialog."}) -join "`n")
 # Builds the dialog for a spec and returns its content Grid (detached from the dialog Window) and the dialog's own width.
-# PR 4b: the fixtures of the seven 4b dialogs, built from the product's own functions (long lists, long rows, many chooser rows).
+# The fixtures of the seven fluent dialogs, built from the product's own functions (long lists, long rows, many chooser rows).
 if($null -eq (Get-Command -Name Format-FastLlmUiVcReview -ErrorAction SilentlyContinue)){. (Join-Path $root 'src/FastLlm.UiPrerequisite.ps1')}
 $script:catalog=Get-FastLlmCatalog (Join-Path $root 'config/catalog.json')
 $script:experimentalBox=[pscustomobject]@{Checked=$false}
@@ -1336,7 +1336,7 @@ foreach($icon in 'None','Information','Warning','Question','Error'){
 # the side result (long text) and the driver guidance over the 12-case grid
 foreach($case in $dlgCases){Test-DialogCase 'Side result' @{Kind='side';Text=((1..60|ForEach-Object{"Probe line $_ of a long side result that wraps at large text."}) -join "`n")} $case 'FastLlm.DialogSide' 1}
 foreach($case in $dlgCases){Test-DialogCase 'Driver guidance' @{Kind='guidance';Diagnostic=$dlgGuidance} $case 'FastLlm.DialogGuidance' 2}
-# PR 4b: the seven dialogs over the 12-case grid. The footer buttons are the dialog's own button table (links in the body are not counted), each one shown.
+# The seven dialogs over the 12-case grid. The footer buttons are the dialog's own button table (links in the body are not counted), each one shown.
 function Test-Dialog4bCase([string]$Label,$Spec,$Case,[string]$PngName){
     $caseLabel="$($Case.theme) $($Case.scale) $($Case.textScale) $($Case.width)x$($Case.height)"
     $r=$null;$built=$null
@@ -1383,7 +1383,7 @@ function Test-DialogReadingOrder([string]$Label,$Spec,[string]$PngName,[int]$Min
 }
 Test-DialogReadingOrder 'YesNo box' @{Kind='box';Buttons='YesNo';Default='Button2';Icon='Question';Text=$dlgShort} 'FastLlm.DialogReadingYesNo' 2
 Test-DialogReadingOrder 'Driver guidance' @{Kind='guidance';Diagnostic=$dlgGuidance} 'FastLlm.DialogReadingGuidance' 4
-# PR 4b reading order. The stops counted are every authored focusable control: the footer buttons, the links, the check boxes, the read box or the list (the chooser's walk counts every
+# Reading order. The stops counted are every authored focusable control: the footer buttons, the links, the check boxes, the read box or the list (the chooser's walk counts every
 # row item, so its minimum is the footer plus the list).
 Test-DialogReadingOrder 'Licence setting' @{Kind='license'} 'FastLlm.DialogReadingLicense' 4
 Test-DialogReadingOrder 'Component consent' @{Kind='component'} 'FastLlm.DialogReadingComponent' 8
@@ -1443,10 +1443,10 @@ function New-ShellRenderPage($Case,[string]$PageId='Home'){
     [void](Initialize-FastLlmUiFluentTools -Page $toolsPage -Els $els)
     $connectPage=New-FastLlmUiXamlElement -Name 'FastLlm.Connect'
     [void](Initialize-FastLlmUiFluentConnect -Page $connectPage -Els $els)
-    # PR 3b: Models is registered the same way (the binding table includes its rows, bound by the same loop below as Tools and Connect).
+    # Models is registered the same way (the binding table includes its rows, bound by the same loop below as Tools and Connect).
     $modelsPage=New-FastLlmUiXamlElement -Name 'FastLlm.Models'
     [void](Initialize-FastLlmUiFluentModels -Page $modelsPage -Els $els)
-    # PR 3c (named test change): Settings is registered the same way (the binding table includes its rows), so every pane item has a page, as in the window.
+    # Settings is registered the same way (the binding table includes its rows), so every pane item has a page, as in the window.
     $settingsPage=New-FastLlmUiXamlElement -Name 'FastLlm.Settings'
     [void](Initialize-FastLlmUiFluentSettings -Page $settingsPage -Els $els)
     Register-FastLlmUiFluentHomePage -Page $homePage -Els $els

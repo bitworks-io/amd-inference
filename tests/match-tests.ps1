@@ -93,14 +93,14 @@ Check ((Summary $r).gpuMemoryCheck -ceq 'spilled') 'summary: the spill state is 
 # ---- helpers: line ----
 function Line($Summary,$Test,$Not){& $module {param($S,$T,$N) Format-FastLlmMatchLine -Summary $S -TestString $T -NotComparable $N} $Summary $Test $Not}
 $goldenLine='FastLLM match 43.9 tok/s (median of 5) | '+$goldenTest+' | driver 26.11.2 | PCIe 4.0 x16 of 4.0 x16 | peak 74 '+$degree+'C'
-Check ((Line $full $goldenTest @()) -ceq $goldenLine) 'line: the full line equals the spec example, byte for byte'
+Check ((Line $full $goldenTest @()) -ceq $goldenLine) 'line: the full line equals the pinned example, byte for byte'
 Check ((Line $real $goldenTest @()) -ceq ('FastLLM match 43.9 tok/s (median of 5) | '+$goldenTest+' | driver n/a | PCIe n/a | peak n/a')) 'line (real result): 43.9 tok/s, and n/a for the driver, the PCIe link and the temperature'
 $r=NewFullResult;$r.recipeDriverEvidence.status='not-filled';$r.pciLinkEvidence.current=$null;$r.telemetry.status='unknown'
 Check ((Line (Summary $r) $goldenTest @()) -ceq ('FastLLM match 43.9 tok/s (median of 5) | '+$goldenTest+' | driver n/a | PCIe n/a | peak n/a')) 'line: missing driver, PCIe and temperature print n/a'
 Check ((Line $full $goldenTest @('rebar')) -ceq ('NOT COMPARABLE: rebar unknown | '+$goldenLine)) 'line: -NotComparable rebar prefixes the line'
 Check ((Line $full $goldenTest @('rebar','version')) -ceq ('NOT COMPARABLE: rebar unknown, version unknown | '+$goldenLine)) 'line: two unknown fields are both named'
-Check ((& $module {$script:FastLlmMatchSpillText}) -ceq 'NOT COMPARABLE: the model did not fit in GPU memory. Close other apps using the GPU and try again.') 'text: the spill text is the spec wording'
-Check ((& $module {$script:FastLlmMatchRebarOffText}) -ceq 'Resizable BAR is off on this PC. Turn it on in your BIOS for a comparable result.') 'text: the ReBAR-off text is the spec wording'
+Check ((& $module {$script:FastLlmMatchSpillText}) -ceq 'NOT COMPARABLE: the model did not fit in GPU memory. Close other apps using the GPU and try again.') 'text: the spill text is the approved wording'
+Check ((& $module {$script:FastLlmMatchRebarOffText}) -ceq 'Resizable BAR is off on this PC. Turn it on in your BIOS for a comparable result.') 'text: the ReBAR-off text is the approved wording'
 
 # ======================= the orchestrator through its seams =======================
 $catalogPath=Join-Path $root 'config/catalog.json'

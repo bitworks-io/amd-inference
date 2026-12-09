@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Opt-in physical cancellation/resume test. This acquires the owner's previously
+# Opt-in physical cancellation/resume test. This acquires a previously
 # approved exact Qwen3.5-4B artifact in a new root; no model is served.
 [CmdletBinding()]
 param([switch]$AllowModelDownload)

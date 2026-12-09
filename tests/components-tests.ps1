@@ -2092,7 +2092,7 @@ catch { Write-Output ('RESULT=' + $_.Exception.Data['FastLlmFailureCode']) }
     $componentsSourceText = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'src/FastLlm.Components.ps1'))
     Check ($componentsSourceText -cnotmatch '[^\x00-\x7F]') 'src/FastLlm.Components.ps1 is ASCII only'
 
-    # The paragraph (spec 2.7).
+    # The experimental paragraph.
     Check ($script:FastLlmExperimentalParagraph -like '*Experimental means*' -and $script:FastLlmExperimentalParagraph -like '*Bitworks has not reproduced*' -and $script:FastLlmExperimentalParagraph -like '*listed official source*' -and $script:FastLlmExperimentalParagraph -like '*pinned hash*') 'the experimental paragraph says what experimental means, that Bitworks has not reproduced it, and that each component comes from its listed official source and is checked against its pinned hash'
     Check ($script:FastLlmExperimentalParagraph -cnotmatch '[^\x20-\x7E]') 'the experimental paragraph is ASCII'
 

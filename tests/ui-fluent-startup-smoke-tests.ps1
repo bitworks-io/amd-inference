@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Startup smoke of the real window script (PR 5a, plan D8(a)): fast-llm-ui.ps1 runs top to bottom in a fresh STA process with a temporary install root, the window
+# Startup smoke of the real window script: fast-llm-ui.ps1 runs top to bottom in a fresh STA process with a temporary install root, the window
 # is found by its title, closed with WM_CLOSE, and the run must end with exit code 0, an empty error stream and no fault reason code (theme-init, xaml-parse)
 # in the run log or the output. No other suite runs the real top level of the script: the page suites take functions out of it by name and shell S19r replays its
 # first statements, so a break in the top-level order (a StrictMode throw, a statement before the seam) would show first on a user's PC.

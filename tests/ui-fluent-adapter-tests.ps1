@@ -219,7 +219,7 @@ Add-FastLlmUiAdapterSink -Adapter $rev -Sink $s2 -Also
 Throws { Add-FastLlmUiAdapterSink -Adapter $rev -Sink $s1 } 'rev' 'a reversed table throws at the row without Also'
 
 
-# --- PR 3b Task 2: the number clamp (WinForms ParseEditText), the one element write, and the wiring pins ---
+# --- The number clamp (WinForms ParseEditText), the one element write, and the wiring pins ---
 $savedCulture=[Threading.Thread]::CurrentThread.CurrentCulture
 [Threading.Thread]::CurrentThread.CurrentCulture=[Globalization.CultureInfo]::GetCultureInfo('en-US')
 try{

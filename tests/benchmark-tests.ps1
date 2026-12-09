@@ -86,7 +86,7 @@ Check ((Get-ThinkingRefusal $readyOff) -ceq $thinkingMessage) 'benchmark-refuses
 Check ((Get-ThinkingRefusal $readyFlag) -ceq $thinkingMessage) 'benchmark-refuses-thinking-off: a --reasoning argument throws the exact message'
 $readyFlagEq=[pscustomobject]@{active=$true;phase='ready';thinking='auto';recipe=[pscustomobject]@{contextSize=32768;requestedArguments=($readyArgs+@('--reasoning=off'))}}
 Check ((Get-ThinkingRefusal $readyFlagEq) -ceq $thinkingMessage) 'benchmark-refuses-thinking-off: --reasoning=off is refused as well'
-# old-status-without-thinking (R1): a state written before the field existed passes under StrictMode 2 with no exception.
+# old-status-without-thinking: a state written before the field existed passes under StrictMode 2 with no exception.
 $readyOld=[pscustomobject]@{active=$true;phase='ready';recipe=[pscustomobject]@{contextSize=32768;requestedArguments=$readyArgs}}
 Check ($null -eq (Get-ThinkingRefusal $readyOld)) 'old-status-without-thinking: a ready state with no thinking field passes the check with no exception'
 $readyOldNoArgs=[pscustomobject]@{active=$true;phase='ready';recipe=[pscustomobject]@{contextSize=32768}}
@@ -99,7 +99,7 @@ $readyNoUiGone=[pscustomobject]@{active=$true;phase='ready';thinking='auto';chat
 Check ($null -eq (Get-ThinkingRefusal $readyChatOff)) 'benchmark-refuses-chat-page: an off ready state is accepted'
 Check ((Get-ThinkingRefusal $readyChatOn) -ceq $chatMessage) 'benchmark-refuses-chat-page: state.chatPage on throws the exact message'
 Check ((Get-ThinkingRefusal $readyNoUiGone) -ceq $chatMessage) 'benchmark-refuses-chat-page: requestedArguments without --no-ui throws the exact message'
-# old-status-without-new-fields (R1): a status from the 4 GB release has no thinking and no chatPage field; the check passes with no StrictMode exception.
+# old-status-without-new-fields: a status from the 4 GB release has no thinking and no chatPage field; the check passes with no StrictMode exception.
 $readyOldBoth=[pscustomobject]@{active=$true;phase='ready';recipe=[pscustomobject]@{contextSize=32768;requestedArguments=$readyArgs}}
 Check ($null -eq (Get-ThinkingRefusal $readyOldBoth)) 'old-status-without-new-fields: a ready state with no thinking or chatPage field passes the check'
 # benchmark-refuses-idle-stop: a run started with the idle stop on may stop itself mid-measurement, so it is never benchmarked.

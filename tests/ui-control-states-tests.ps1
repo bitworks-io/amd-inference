@@ -199,7 +199,7 @@ Check ((Test-ReasonMutant "return 'background' }`n            if (-not `$Snapsho
 Check ((Test-ReasonMutant "if (Test-FastLlmUiStateOccupied -Background `$bg) { return 'background' }`n            return ''" "return ''") -gt 0) 'mutation: dropping the start-inputs background rule fails the property'
 Check ((Test-ReasonMutant "if (`$vc) { return 'microsoft-setup' }`n            if (`$busy) { return 'busy' }" "if (`$busy) { return 'busy' }") -gt 0) 'mutation: dropping the chooseSetup Microsoft rule fails the property'
 
-# Settings greyed reason (PR 3c): microsoft-setup, else busy, else ''. The property loop above covers 'settings' on every row.
+# Settings greyed reason: microsoft-setup, else busy, else ''. The property loop above covers 'settings' on every row.
 Check ((Reason 'settings' (New-ReasonSnapshot)) -ceq '') 'idle: settings has no reason'
 Check ((Reason 'settings' (New-ReasonSnapshot @{VcBrokerActive=$true;Busy=$true})) -ceq 'microsoft-setup') 'Microsoft setup greys settings with microsoft-setup'
 Check ((Reason 'settings' (New-ReasonSnapshot @{Busy=$true})) -ceq 'busy') 'a launch in progress greys settings with busy'
@@ -216,7 +216,7 @@ Check ((Get-ReasonMutant -Action 'backgroundAttach' -Snapshot $caseSnap) -ceq 'n
 Set-Item -Path function:script:Get-ReasonMutant -Value ([scriptblock]::Create($fnText.Replace($ceqFrom,'-eq [string]$bg.pendingRequestId')))
 Check ((Get-ReasonMutant -Action 'backgroundAttach' -Snapshot $caseSnap) -cne 'no-run') 'mutation: a case-insensitive request comparison fails the case row'
 
-# Settings held-edit machine (PR 3c Task 1): pure, no text.
+# Settings held-edit machine: pure, no text.
 function New-SettingsCurrent([hashtable]$Over=@{}){
     $c=[ordered]@{serverPort=11434;thinking='auto';chatPage='off';idleStopMinutes=0;apiKey='off';apiKeyUndetermined=$false;allowSwitch=$false}
     foreach($k in $Over.Keys){$c[$k]=$Over[$k]}
@@ -294,7 +294,7 @@ foreach($odd in @(
     Check (-not (Test-FastLlmUiSettingsDirty -Saved $oddSaved -Held (Copy-Held $oddSaved @{$odd.Field=$odd.Want}))) "a saved $($odd.Name), with its box showing $($odd.Want) after another edit, is not dirty"
 }
 
-# The additions view: every combination of its seven inputs (128); the lead's three named states are called out.
+# The additions view: every combination of its seven inputs (128); three named states are called out.
 $viewCases=0
 foreach($av in $true,$false){foreach($se in 'off','on'){foreach($lm in $true,$false){foreach($sp in 'default','long'){foreach($tm in $true,$false){foreach($ss in 1,2){foreach($cx in 0,4096){
     $v=Get-FastLlmUiSettingsAdditionsView -EmbeddingsAvailable $av -SavedEmbeddings $se -LongMeasured $lm -SavedContextProfile $sp -TwoMeasured $tm -SavedSlots $ss -ContextSize $cx
@@ -393,7 +393,7 @@ Check (-not (Test-SettingsMutant 'ConvertTo-FastLlmUiSettingsHeld' "if (`$Curren
 Check (-not (Test-SettingsMutant 'ConvertTo-FastLlmUiSettingsHeld' "if (`$Current.PSObject.Properties['embeddings'] -and [string]`$Current.embeddings -ceq 'on') { 'on' } else { 'off' }" "if (`$Current.PSObject.Properties['embeddings']) { [string]`$Current.embeddings } else { 'off' }" {[string](Get-SettingsMutant -Current (New-SettingsCurrent @{embeddings='maybe'})).embeddings -ceq 'off'})) 'mutation: a held conversion that keeps a saved embeddings maybe fails'
 Check (-not (Test-SettingsMutant 'ConvertTo-FastLlmUiSettingsHeld' "if (`$Current.PSObject.Properties['embeddingPort']) { [int]`$Current.embeddingPort } else { 8081 }" "if (`$Current.PSObject.Properties['embeddingPort']) { [int]`$Current.embeddingPort } else { 0 }" {[int](Get-SettingsMutant -Current (New-SettingsCurrent)).embeddingPort -eq 8081})) 'mutation: a held conversion that gives a missing embeddingPort another value fails'
 
-# ===== PR 4a: the dialog key plan (Enter, Escape and the close box of a message box), against the box-kind table =====
+# ===== The dialog key plan (Enter, Escape and the close box of a message box), against the box-kind table =====
 # The table of the plan's Global Constraints, written out: kind/default -> order, Enter, Escape, close box answer, close box enabled.
 $planTable=@(
     @{b='OK';d='Button1';order='OK';enter='OK';escape='OK';close='OK';closeEnabled=$true}
@@ -442,7 +442,7 @@ Check ((Test-KeyPlanMutant "`$enter='Yes'; if(`$second){`$enter='No'}" "`$enter=
 Check ((Test-KeyPlanMutant "closeEnabled=`$false" "closeEnabled=`$true") -gt 0) 'mutation: an enabled YesNo close box fails the key-plan table'
 Check ((Test-KeyPlanMutant "`$enter='OK'; if(`$second){`$enter='Cancel'}" "`$enter='OK'") -gt 0) 'mutation: Button2 on an OKCancel box answering OK on Enter fails the key-plan table'
 Check ((Test-KeyPlanMutant "escape='Cancel'; close='Cancel'" "escape='OK'; close='OK'") -gt 0) 'mutation: an OKCancel box answering OK on Escape fails the key-plan table'
-# ===== end PR 4a: the dialog key plan =====
+# ===== end the dialog key plan =====
 
 Write-Host "UI control states tests passed: $checks"
 exit 0

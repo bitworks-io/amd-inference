@@ -153,7 +153,7 @@ try{
     Fails {Invoke-Placement -PlacementText $placement -PlacementOverflow $true} 'placement overflow accepted'
     Fails {Invoke-Placement -PlacementText $placement -StartupOverflow $true} 'startup overflow accepted'
 
-    # --- S1/S2/N10: selected-device lines, CPU KV/compute evidence, truncation and CPU_REPACK ---
+    # --- Selected-device lines, CPU KV/compute evidence, truncation and CPU_REPACK ---
     Fails {Invoke-Placement -PlacementText $placement -SelectedDeviceLikeLines 1} 'a native selected-device count was ignored'
     Fails {Invoke-Placement -PlacementText $placement -OutputText 'llama_prepare_model_devices: using device Vulkan0 (AMD Radeon RX 7900 XTX) (0000:03:00.0) - 24000 MiB free'} 'a selected-device line in the output was ignored'
     Fails {Invoke-Placement -PlacementText ($placement+"`nllama_prepare_model_devices: using device Vulkan0 (AMD) (unknown id) - 1 MiB free")} 'a selected-device line in the placement capture was ignored'
@@ -189,7 +189,7 @@ try{
     $ignoredFull=$ignoredLog+"`nload_tensors: Vulkan0 model buffer size = 15000.00 MiB`nllama_kv_cache: Vulkan0 KV buffer size = 512.00 MiB"
     Fails {Invoke-Placement -PlacementText ($nonePlacement+"`nload_tensors: Vulkan0 model buffer size = 15000.00 MiB") -StartupText "kv Vulkan0 512.00`ncompute Vulkan0 80.00" -OutputText $ignoredFull} 'a fully GPU-placed log was accepted'
 
-    # N4: refusal evidence is counts plus normalized allowlisted lines, never free text.
+    # Refusal evidence is counts plus normalized allowlisted lines, never free text.
     $summary=Get-FastLlmCpuReferencePlacementSummary -PlacementText ($placement+"`nsecret-placement-text /private/path") `
         -StartupText ($startup+"`nsecret-startup-text") `
         -OutputText ("x Vulkan0 model buffer size = 1.00 MiB /private/x`nllama_prepare_model_devices: using device Vulkan0 (AMD Radeon RX 7900 XTX) (0000:03:00.0) - 1 MiB free") `
@@ -384,7 +384,7 @@ try{
             $status=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $runRoot 'state/status.json')))
             Assert ($status.kind -ceq $fixed.stateKind -and $status.phase -ceq 'lab-failed' -and $null -eq $status.placement -and $null -eq $status.canary -and $status.processIdentity.pid -gt 0) "placement rejection for $mode did not fail before the canary"
             Assert (Wait-ProcessGone ([int]$status.processIdentity.pid) ([long]$status.processIdentity.startUtcTicks)) "child was not stopped after rejection of $mode"
-            # N4: the refusal keeps counts and normalized lines only.
+            # The refusal keeps counts and normalized lines only.
             $rawStatus=[IO.File]::ReadAllText((Join-Path $runRoot 'state/status.json'))
             Assert ($null -ne $status.placementRefusal -and -not [string]::IsNullOrEmpty([string]$status.placementRefusal.reason) -and
                 $null -ne $status.placementRefusal.summary.placementLines -and $status.startupDiagnostics.reportedFlashAttentionMode -ceq 'auto') "refusal evidence missing for $mode"
@@ -393,7 +393,7 @@ try{
             if($mode -ceq 'vulkan-model'){Assert ($status.placementRefusal.summary.gpuBufferLineCount -ge 1) 'GPU buffer count missing'}
         }finally{$lock.Dispose()}
     }
-    # N6: the child must own the listener before the canary; a failed owner check refuses before any request.
+    # The child must own the listener before the canary; a failed owner check refuses before any request.
     $runRoot=Join-Path $tempRoot 'owner-refused'
     $lock=& $repoModule {param($R) Enter-FastLlmOperation $R} $runRoot
     try{

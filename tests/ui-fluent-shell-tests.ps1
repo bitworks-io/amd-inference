@@ -915,7 +915,7 @@ $script:shellParity = @(
     @{ El = 'UpdateButton'; Ad = 'bannerButton'; Mode = 'Content'; Kind = 'named'; NoText = $false; NoVisible = $false },
     @{ El = 'ReinstallButton'; Ad = 'reinstallButton'; Mode = 'Content'; Kind = 'named'; NoText = $false; NoVisible = $false },
     @{ El = 'FailureCopyButton'; Ad = 'failureCopyLink'; Mode = 'Content'; Kind = 'named'; NoText = $false; NoVisible = $false },
-    # PR 3b: failureCopyLink is bound to a second element, the Copy full output button in the Activity header (the Also row of the binding table)
+    # failureCopyLink is bound to a second element, the Copy full output button in the Activity header (the Also row of the binding table)
     @{ El = 'ActivityCopyButton'; Ad = 'failureCopyLink'; Mode = 'Content'; Kind = 'named'; NoText = $false; NoVisible = $false }
 )
 
@@ -1567,7 +1567,7 @@ function Invoke-S16-PaneCollapse {
     foreach ($nav in $f.NavItems) { if ($nav['Label'].Visibility -ne [System.Windows.Visibility]::Collapsed) { $labelsHidden = $false } }
     $homeTip = [string]$f.NavItems[0]['Item'].ToolTip
     $homeText = [string]$f.NavItems[0]['Text']
-    # PR 3c (named test change): every pane item is a registered page now, so no real item is disabled. The disabled branch of Set-FastLlmUiFluentNavTip is the
+    # Every pane item is a registered page now, so no real item is disabled. The disabled branch of Set-FastLlmUiFluentNavTip is the
     # fail-safe for an unregistered page: a SCRATCH nav entry (never added to NavItems) stands in for the disabled item, driven through the same tooltip function.
     $disabledNav = @{ Item = (New-Object System.Windows.Controls.ListBoxItem); Label = $null; Text = 'Probe item'; Enabled = $false; Id = 'NavProbe'; List = 'NavList' }
     Set-FastLlmUiFluentNavTip -Nav $disabledNav
@@ -2083,7 +2083,7 @@ function Invoke-H9-DisplayTextOracle {
 }
 
 # ======================================================================================================================
-# Dialog answerer self-tests (PR 4a Task 1): the harness answers a WPF dialog by caption and id, reads its text back, and still answers a Win32 box.
+# Dialog answerer self-tests: the harness answers a WPF dialog by caption and id, reads its text back, and still answers a Win32 box.
 # ======================================================================================================================
 
 # True when the dialog host is loaded (the steps are no-ops without it, so this suite also runs on a tree that has no host yet).

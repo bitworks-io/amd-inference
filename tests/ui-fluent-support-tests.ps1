@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# The unsupported-PC path of -Window fluent: the support decision, the policy-flag rule, the approved texts (spec 6.9, verbatim) and the run-log event.
+# The unsupported-PC path of -Window fluent: the support decision, the policy-flag rule, the approved texts (verbatim) and the run-log event.
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2
 $root=Split-Path $PSScriptRoot -Parent

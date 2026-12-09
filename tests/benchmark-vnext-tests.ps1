@@ -311,7 +311,7 @@ if(-not $Worker){
     Check ((Get-Agreement $none.Binding (Resolve-Fx $nvidia).Binding) -match '^[0-9a-f]{64}$') 'two unbound snapshots with the same reason agree'
     Reject {Get-Agreement $none.Binding $failed.Binding} 'changed during' 'unbound snapshots with different reasons disagree'
 
-    # ============================================================ cross-check, S3, recipe driver
+    # ============================================================ cross-check, captured fields, recipe driver
     $noLuid=New-FxAdlx;$noLuid.records[0].luid=[pscustomobject]@{status='unsupported';adlxResult=0;value=$null}
     $partial=Resolve-Fx (New-FxUniqueSnapshot $domain0) $noLuid
     Check ($partial.Binding.status -eq 'bound' -and $partial.Binding.adlx.crossCheck -eq 'partial' -and $partial.Binding.adlx.luidMatch -eq $null) 'a missing ADLX LUID gives a partial cross-check, not passed'
@@ -651,7 +651,7 @@ if(-not $Worker){
     Reject {& $module {param($a,$b) Assert-FastLlmBenchmarkHostCaptureStable $a $b} $stablePre.Capture $changedPost.Capture} 'Host capture changed' 'a power plan change between captures is a hard failure'
     Check ((Get-FxFailureReason {& $module {param($a,$b) Assert-FastLlmBenchmarkHostCaptureStable $a $b} $stablePre.Capture $changedPost.Capture}) -eq 'host-capture-changed') 'the host capture failure has the typed reason host-capture-changed'
 
-    # S3 (v-next.2): a field is compared only when both phases captured it; a status flip has its own typed reason
+    # v-next.2: a field is compared only when both phases captured it; a status flip has its own typed reason
     function New-FxStableCap($Power='balanced',$Topology=10,$Smbios='a',$Bios='1801',[hashtable]$Override=@{}){
         $f=[ordered]@{
             powerPlan=[ordered]@{status='captured';reason=$null;value=[ordered]@{guid='x';plan=$Power}}
@@ -706,7 +706,7 @@ if(-not $Worker){
     Check ($converted.current.width -eq 16 -and $converted.current.generation -eq 4 -and $converted.max.width -eq 16 -and $null -eq $converted.max.generation -and $null -eq $converted.max.speed) 'the root-port node properties convert to numbers, with unread values null'
     Check ($null -eq (& $module {ConvertTo-FastLlmBenchmarkRootPortLink $null})) 'no root-port node gives no link'
 
-    # S1/S8 (v-next.2): the real all-null root-port shape, typed reasons, per-device isolation
+    # v-next.2: the real all-null root-port shape, typed reasons, per-device isolation
     if(-not ('Bitworks.FastLlm.PciLinkNode' -as [type])){Add-Type -Path (Join-Path $repo 'src/WindowsPciLink.cs')}
     function New-FxRealPciDevice([uint32]$Width=0,[bool]$Unreadable=$true){
         $root=New-Object Bitworks.FastLlm.PciLinkNode
@@ -786,7 +786,7 @@ if(-not $Worker){
         $identityNow=@($relatives|Where-Object {$classification[$_] -eq 'identity'})
         $runtimeNow=@($relatives|Where-Object {$classification[$_] -eq 'runtime'})
         Check (@($classification.Keys).Count -eq $relatives.Count -and $identityNow.Count -eq 15 -and $runtimeNow.Count -eq 27) 'every input is classified: 15 identity, 27 runtime'
-        Check (@(@('src/FastLlm.Runtime.ps1','src/FastLlm.psm1','src/FastLlm.FileReplace.ps1','src/WindowsInventory.ps1','tools/benchmark.ps1')|Where-Object {$classification[$_] -ne 'runtime'}).Count -eq 0) 'the runtime inputs named by the spec are runtime'
+        Check (@(@('src/FastLlm.Runtime.ps1','src/FastLlm.psm1','src/FastLlm.FileReplace.ps1','src/WindowsInventory.ps1','tools/benchmark.ps1')|Where-Object {$classification[$_] -ne 'runtime'}).Count -eq 0) 'the named runtime inputs are classified runtime'
         Check (@(@('tools/collect-vulkan-luid-join.ps1','tools/adlx-identity-vram.ps1','src/WindowsVulkanLuidJoin.cs','src/WindowsPciLink.cs','src/WindowsCpuTopology.cs','src/ProcessHost.cs')|Where-Object {$classification[$_] -ne 'identity'}).Count -eq 0) 'the collectors and the C# sources are identity'
         Check (@($relatives|Where-Object {$_ -like '*.cs' -and $classification[$_] -ne 'identity'}).Count -eq 0 -and @($relatives|Where-Object {$_ -like 'tools/*' -and $_ -cne 'tools/benchmark.ps1' -and $classification[$_] -ne 'identity'}).Count -eq 0 -and @($relatives|Where-Object {$_ -like 'src/*.ps1' -and $classification[$_] -ne 'runtime'}).Count -eq 0 -and @($relatives|Where-Object {$_ -like 'src/*.psm1' -and $classification[$_] -ne 'runtime'}).Count -eq 0) 'the classification follows its rule: C# and the collector tools are identity, module scripts and the tools/benchmark.ps1 entry script are runtime'
 
@@ -1035,7 +1035,7 @@ if(-not $Worker){
     Check ($fractional.overlapWithTimedWindow.overlapMs -eq 999.5 -and [Math]::Abs($fractional.overlapWithTimedWindow.coverageFraction-999.5/1500) -lt 1e-9) 'overlapMs and the coverage fraction are not rounded to whole milliseconds'
 
     # ============================================================ v-next.2 additions (pure)
-    # S2: the result is written from pre-serialized bytes; a failed write deletes only the file this call created
+    # The result is written from pre-serialized bytes; a failed write deletes only the file this call created
     $outDir=Join-Path ([IO.Path]::GetTempPath()) ('fastllm-vnext2-out-'+[Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $outDir -Force|Out-Null
     try{
@@ -1054,7 +1054,7 @@ if(-not $Worker){
         Clear-Seams
     } finally { Clear-Seams;Remove-Item -LiteralPath $outDir -Recurse -Force -ErrorAction SilentlyContinue }
 
-    # S6, the ADLX child environment, and the dead-code nits, from the producer and runtime sources
+    # The inventory child's policy, the ADLX child environment, and the dead-code cleanups, from the producer and runtime sources
     $producerSource=[IO.File]::ReadAllText((Join-Path $repo 'src/FastLlm.Benchmark.ps1'))
     $runtimeSource=[IO.File]::ReadAllText((Join-Path $repo 'src/FastLlm.Runtime.ps1'))
     $inventoryLine=@($runtimeSource -split "`n"|Where-Object {$_ -match "WindowsInventory\.ps1"})
@@ -1066,7 +1066,7 @@ if(-not $Worker){
     Check ($childCalls.Count -eq 3 -and $clearing.Count -eq 3) 'every child PowerShell start (join, ADLX identity, ADLX sampler) clears the engine and token environment'
     Check ($producerSource -match 'catch \{ \$child\.Dispose\(\); Wait-FastLlmBenchmarkSidecarRelease' -and $producerSource -notmatch '\$completed' -and @([regex]::Matches($producerSource,'\$preFingerprint=')).Count -eq 1) 'the telemetry start-failure path waits for the sampler, and the dead assignments are gone'
 
-    # nits: sidecar release wait and the hashed sidecar on a read failure
+    # Cleanups: sidecar release wait and the hashed sidecar on a read failure
     $waitFile=Join-Path ([IO.Path]::GetTempPath()) ('fastllm-vnext2-wait-'+[Guid]::NewGuid().ToString('N')+'.jsonl')
     try{
         [IO.File]::WriteAllText($waitFile,'sidecar bytes')
@@ -1086,7 +1086,7 @@ if(-not $Worker){
         Check ($null -eq $lockedFailure.sidecar.sha256 -and $lockedFailure.sidecar.hashFailureReason -eq 'other' -and $lockedFailure.sidecar.fileName -eq ([IO.Path]::GetFileName($waitFile))) 'a sidecar that cannot even be hashed is listed with a typed hash failure reason'
     } finally { Remove-Item -LiteralPath $waitFile -Force -ErrorAction SilentlyContinue }
 
-    # S4: failures record fixed relative input paths only
+    # Failures record fixed relative input paths only
     $pathError=$null;try{& $module {throw (New-FastLlmBenchmarkFailure 'input-changed' 'm' @('src/FastLlm.psm1','C:\secret\x.txt','src/WindowsPciLink.cs'))}}catch{$pathError=$_}
     Check ((@(& $module {param($e) Get-FastLlmBenchmarkFailurePaths $e} $pathError) -join ',') -eq 'src/FastLlm.psm1,src/WindowsPciLink.cs') 'only entries of the fixed input list can be recorded as failure paths'
     Check (@(& $module {param($e) Get-FastLlmBenchmarkFailurePaths $e} $null).Count -eq 0) 'a failure without paths records none'
@@ -1633,7 +1633,7 @@ try{
     Check ($null -eq $run.Error -and $null -ne $run.Report -and @($run.Report.samples).Count -eq 10 -and $run.Report.telemetry.status -eq 'unknown' -and $run.Report.telemetry.reason -eq 'sidecar-read-failed' -and $run.Report.telemetry.readFailureReason -eq 'other') 'a persistently locked telemetry sidecar gives a typed telemetry reason and keeps the timed samples'
     Check ($run.Report.telemetry.sidecar.fileName -eq 'telemetrylock.telemetry.jsonl' -and $run.Report.telemetry.sidecar.format -eq 'adlx-sample-jsonl' -and $null -eq $run.Report.telemetry.sidecar.sha256 -and $run.Report.telemetry.sidecar.hashFailureReason -eq 'other') 'the unreadable sidecar is still listed, with a typed hash failure while it is held'
 
-    # ---- v-next.2: classification, normalized names, collection flags, S3 flip, S4 input evidence, S2 write fault, S5 missing directory
+    # ---- v-next.2: classification, normalized names, collection flags, the status flip, input evidence, the write fault, the missing directory
     Write-State $true
     Install-Seams
     $global:Fx.snapshots=@($global:FxSnapDomain0)
@@ -1651,7 +1651,7 @@ try{
     Check ($r2.binding.collectionErrors.vulkan -eq $false -and $r2.binding.collectionErrors.dxgi -eq $false -and $r2.binding.collectionErrors.setupApi -eq $false) 'the report binding records the collection error flags'
     Check ((@($r2.hostCaptureStability.comparedFields) -join ',') -eq 'powerPlan,cpuTopology,smbiosMemory,boardBios') 'a fully captured host lists all four compared fields'
 
-    # S3 end to end: a captured to refused flip fails with its own typed reason; refused in both phases is not compared
+    # The status flip end to end: a captured to refused flip fails with its own typed reason; refused in both phases is not compared
     Install-Seams
     $global:Fx.topologyCalls=0
     Set-Seam 'CpuTopology' {$global:Fx.topologyCalls++;if($global:Fx.topologyCalls -gt 1){throw (New-Object UnauthorizedAccessException($global:FxSentinel))};[pscustomobject]@{PhysicalCores=10;Packages=1;LogicalProcessors=16}}
@@ -1664,7 +1664,7 @@ try{
     $run=Invoke-Vnext 'bothrefused'
     Check ($null -eq $run.Error -and $run.Report.hostCaptureStability.status -eq 'stable' -and (@($run.Report.hostCaptureStability.comparedFields) -join ',') -eq 'powerPlan,smbiosMemory,boardBios' -and $run.Report.hostCapture[0].fields.cpuTopology.status -eq 'refused') 'a field refused in both phases is not listed in comparedFields and does not fail the run'
 
-    # S4 end to end: input failures are traceable from the failure report (fixed relative paths and hashes, never exception text)
+    # Input evidence end to end: input failures are traceable from the failure report (fixed relative paths and hashes, never exception text)
     $relativesNow=@(& $module {$script:FastLlmBenchmarkInputRelativePaths})
     function New-FxInputTree([string]$Root,[string]$Omit){
         foreach($rel in $relativesNow){
@@ -1694,14 +1694,14 @@ try{
     $evidenceChanged=$failed.Doc.partial.inputEvidence
     Check ($run.Error -match 'changed during the run' -and $null -ne $failed -and $failed.Doc.reason -eq 'input-changed' -and $failed.Doc.stage -eq 'post-timing' -and (@($evidenceChanged.paths) -join ',') -eq 'src/FastLlm.psm1' -and $evidenceChanged.startSha256.'src/FastLlm.psm1' -match '^[0-9a-f]{64}$' -and $evidenceChanged.endSha256.'src/FastLlm.psm1' -match '^[0-9a-f]{64}$' -and $evidenceChanged.startSha256.'src/FastLlm.psm1' -ne $evidenceChanged.endSha256.'src/FastLlm.psm1' -and $evidenceChanged.startSha256.'src/FastLlm.Runtime.ps1' -eq $evidenceChanged.endSha256.'src/FastLlm.Runtime.ps1') 'a changed input is traceable: the failure report names the path and carries the start and end hashes'
 
-    # S2 end to end: a write failure leaves no output file, and the failure report is written
+    # The write fault end to end: a write failure leaves no output file, and the failure report is written
     Install-Seams
     Set-Seam 'OutputWriteFault' {throw (New-Object IO.IOException($global:FxSentinel))}
     $run=Invoke-Vnext 'writefault'
     $failed=Get-FxFailure 'writefault'
     Check ($null -ne $run.Error -and -not (Test-Path -LiteralPath (Join-Path $caseRoot 'writefault.json')) -and $null -ne $failed -and $failed.Doc.reason -eq 'unclassified' -and $failed.Doc.stage -eq 'post-timing' -and $failed.Doc.partial.completedMeasuredSamples -eq 10 -and $failed.Raw -notmatch 'SENTINEL') 'a failed result write leaves no output file and the failure report is written without exception text'
 
-    # N1 end to end: failure.json is serialized before it is opened, so a serialization fault never leaves an empty failure.json (the original failure is still raised)
+    # The failure report end to end: failure.json is serialized before it is opened, so a serialization fault never leaves an empty failure.json (the original failure is still raised)
     $global:FxInputRoot=Join-Path $caseRoot 'inputs-n1'
     New-FxInputTree $global:FxInputRoot 'src/WindowsPciLink.cs'
     Install-Seams
@@ -1710,14 +1710,14 @@ try{
     $run=Invoke-Vnext 'n1fault'
     Check ($run.Error -match 'input file is missing' -and $run.Error -notmatch 'SENTINEL' -and -not (Test-Path -LiteralPath (Join-Path $caseRoot 'n1fault.failure.json')) -and -not (Test-Path -LiteralPath (Join-Path $caseRoot 'n1fault.json'))) 'a failure.json serialization fault leaves no failure.json (not an empty one) and the original failure is still raised'
 
-    # N1 end to end, write side: a fault after failure.json was created deletes that file (never an empty or partial one is left)
+    # The failure report end to end, write side: a fault after failure.json was created deletes that file (never an empty or partial one is left)
     Install-Seams
     Set-Seam 'InputRoot' {$global:FxInputRoot}
     Set-Seam 'FailureWriteFault' {throw (New-Object IO.IOException($global:FxSentinel))}
     $run=Invoke-Vnext 'n1writefault'
     Check ($run.Error -match 'input file is missing' -and -not (Test-Path -LiteralPath (Join-Path $caseRoot 'n1writefault.failure.json'))) 'a failure.json write fault after the file was created deletes it (no empty or partial failure.json) and the original failure is still raised'
 
-    # S5 end to end: an early failure still produces a failure report when the output directory does not exist yet
+    # The missing directory end to end: an early failure still produces a failure report when the output directory does not exist yet
     Install-Seams
     $s5Dir=Join-Path $caseRoot ('missing-dir-'+[Guid]::NewGuid().ToString('N'))
     $s5Out=Join-Path $s5Dir 's5.json'

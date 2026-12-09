@@ -439,7 +439,7 @@ try{
     $deadlinePrecedence=Invoke-Core 'CpuReference' (New-CpuState) $cpuAssert {param($Path,$Body,$TimeoutMs)$script:requests++;Start-Sleep -Milliseconds 1100;[pscustomobject]@{Status=503;Body=''}} 'precedence-deadline' 1 1
     Check ($deadlinePrecedence.failureCode -ceq 'deadline') 'deadline did not take precedence over http status'
 
-    # --- Report carries startup diagnostics and the pin state (S3, S5) ---
+    # --- Report carries startup diagnostics and the pin state ---
     Reset-Counters
     $cpuStartup=Invoke-Core 'CpuReference' (New-CpuState) $cpuAssert (New-StandardRequest) 'startup-cpu'
     Check ($cpuStartup.startupDiagnostics.reportedFlashAttentionMode -ceq 'auto' -and $cpuStartup.startupDiagnostics.reportedFlashAttentionResolved -eq $true) 'CPU startup diagnostics not copied into the report'
@@ -453,7 +453,7 @@ try{
     $isDesktop=($PSVersionTable.PSEdition -ceq 'Desktop')
     Check ($cpuStartup.historicalBodyPinEnforced -eq $isDesktop -and $cpuStartup.historicalBodyPinVerified -eq $isDesktop) 'pin was enforced or verified on the wrong PowerShell edition'
 
-    # --- S5: pins enforced under Desktop only; a mismatch aborts before any request ---
+    # --- Pins enforced under Desktop only; a mismatch aborts before any request ---
     $savedConstants=(Get-Command Get-FastLlmBackendParityConstants).ScriptBlock
     try{
         Reset-Counters
@@ -482,7 +482,7 @@ try{
     Check ($constantsNow.historicalG1BodySha256 -ceq 'df1fdf9d97e6dc7efbc084b0489a5fc0f9448c6eb2ba4f29fb5d2eac1a869ecd' -and
         $constantsNow.historicalG3BaseBodySha256 -ceq '0e9e11773ad8523adfff73f01a6c496c817c92594a9be6031e1592d11e59cdd4') 'historical body pins changed'
 
-    # --- S7: hashes are checked before the state assertion ---
+    # --- Hashes are checked before the state assertion ---
     Reset-Counters
     $hashFirst=New-CpuState;$hashFirst.recipe.catalogSha256=('1'*64)
     $hashFirstReport=Invoke-Core 'CpuReference' $hashFirst {param($S,$E)throw 'the state assertion must not run before the hash check'} (New-StandardRequest) 'hash-before-assert'
@@ -496,7 +496,7 @@ try{
         $script:state}
     Check ($midHash.failureCode -ceq 'hash-mismatch' -and $midHash.reportStatus -ceq 'aborted' -and $midHash.bindingStatus -ceq 'compromised') 'mid-run hash change not reported as hash-mismatch'
 
-    # --- S6: Arm V recipe checks (sampler diagnostic parity) ---
+    # --- Arm V recipe checks (sampler diagnostic parity) ---
     $normalMutations=[ordered]@{
         'device'={param($s)$s.recipe.requestedArguments=@($s.recipe.requestedArguments | ForEach-Object {if($_ -ceq 'Vulkan0'){'Vulkan1'}else{$_}})}
         'split mode arg'={param($s)$s.recipe.requestedArguments=@($s.recipe.requestedArguments | ForEach-Object {if($_ -ceq 'none'){'layer'}else{$_}})}
