@@ -692,6 +692,18 @@ try {
     $startBranch=[scriptblock]::Create($startText.Substring(1,$startText.Length-2))
     $cliSource=[IO.File]::ReadAllText((Join-Path $root 'fast-llm.ps1'))
     Check ($cliSource.Contains('[switch] $NoDownload') -and $cliSource.Contains("-NoDownload is supported only by a live start.")) 'fast-llm.ps1 declares -NoDownload and refuses it outside a live start'
+    # -NoReadyRecords: internal (used by match), start only; the start arm forwards it, Start-FastLlmServer forwards it to the supervisor.
+    Check ($cliSource.Contains('[switch] $NoReadyRecords') -and $cliSource.Contains("-NoReadyRecords is internal (used by match) and supported only by start.") -and $cliSource.Contains('if ($NoReadyRecords) { $startPolicyOptions.NoReadyRecords = $true }')) 'fast-llm.ps1 declares -NoReadyRecords, refuses it outside start and the start arm forwards it to Start-FastLlmServer'
+    $moduleSourceText=[IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.psm1'))
+    Check ($moduleSourceText.Contains('[switch] $NoReadyRecords') -and $moduleSourceText.Contains('if ($NoReadyRecords) { $supervisorOptions.NoReadyRecords = $true }')) 'Start-FastLlmServer declares -NoReadyRecords and forwards it into the supervisor options only when set'
+    # The guard is a usage check before the standard-user guard, so these run on the elevated hosted runner too. The child word-wraps
+    # its error text, so whitespace is collapsed before the message is matched.
+    $nrrText='-NoReadyRecords is internal (used by match) and supported only by start.'
+    $nrrCli=Invoke-StartTestCli @('status','-NoReadyRecords','-InstallRoot',(Join-Path $temp 'nrr-cli'))
+    Check ($nrrCli.exit -ne 0 -and ($nrrCli.text -replace '\s+',' ').Contains($nrrText)) "cli: -NoReadyRecords with status throws the guard message (exit $($nrrCli.exit): $($nrrCli.text))"
+    # switch with no server running becomes a start, but -NoReadyRecords is for match's own start only, so switch refuses it before anything runs.
+    $nrrSwitch=Invoke-StartTestCli @('switch','-ModelId','example-model','-NoReadyRecords','-InstallRoot',(Join-Path $temp 'nrr-switch'))
+    Check ($nrrSwitch.exit -ne 0 -and ($nrrSwitch.text -replace '\s+',' ').Contains($nrrText) -and -not (Test-Path -LiteralPath (Join-Path $temp 'nrr-switch'))) "cli: -NoReadyRecords with switch throws the guard message and creates nothing (exit $($nrrSwitch.exit): $($nrrSwitch.text))"
 
     $ndRoot=Join-Path $temp 'nodownload'
     New-Item -ItemType Directory -Path $ndRoot -Force | Out-Null
@@ -753,7 +765,7 @@ try {
     $script:ndSkipSelfTest=$true   # these start tests are not about serving quality: the self-test is skipped unless a check opts in
     function Invoke-NdStart([bool]$NoDownloadSwitch) {
         $DryRun=$script:ndDryRun;$InstallRoot=$ndRoot;$Profile='balanced';$ModelId='nd-model';$ContextSize=0;$AllowExperimentalModel=$false;$LoadTimeoutSeconds=30
-        $AcceptModelLicense=$false;$Unattended=$script:ndUnattended;$ThroughputCanary=$false;$SkipSelfTest=[switch]$script:ndSkipSelfTest;$VulkanBarMitigation=$script:ndBar;$effectiveIdleStopMinutes=[int]$script:ndIdleStop;$effectiveApiKey=[string]$script:ndApiKey;$DeviceBinding=$script:ndDeviceBinding;$NoDownload=[switch]$NoDownloadSwitch;$UseFallback=[switch]$script:ndUseFallback;$FallbackReason=$script:ndFallbackReason;$PlannedRecipe=$script:ndPlannedRecipe;$effectiveSwitchAllowed=[bool]$script:ndSwitchAllowed
+        $AcceptModelLicense=$false;$NoReadyRecords=[switch]$false;$Unattended=$script:ndUnattended;$ThroughputCanary=$false;$SkipSelfTest=[switch]$script:ndSkipSelfTest;$VulkanBarMitigation=$script:ndBar;$effectiveIdleStopMinutes=[int]$script:ndIdleStop;$effectiveApiKey=[string]$script:ndApiKey;$DeviceBinding=$script:ndDeviceBinding;$NoDownload=[switch]$NoDownloadSwitch;$UseFallback=[switch]$script:ndUseFallback;$FallbackReason=$script:ndFallbackReason;$PlannedRecipe=$script:ndPlannedRecipe;$effectiveSwitchAllowed=[bool]$script:ndSwitchAllowed
         $effectiveEmbeddings=[string]$script:ndEmbeddings;$effectiveEmbeddingPort=[int]$script:ndEmbeddingPort
         $selectionOptions=@{ModelId=$ModelId;ContextSize=0;AllowExperimentalModel=$false;RecipeId=$script:ndRecipe}
         $failure=$null

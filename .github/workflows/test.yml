@@ -383,6 +383,7 @@ jobs:
           .\tests\ui-source-safety-tests.ps1
           .\tests\ui-prerequisite-tests.ps1
           .\tests\runtime-tests.ps1
+          .\tests\match-tests.ps1
           .\tests\model-switch-tests.ps1
           .\tests\start-tests.ps1
           .\tests\benchmark-tests.ps1
@@ -418,6 +419,7 @@ jobs:
           .\tests\ui-source-safety-tests.ps1
           .\tests\ui-prerequisite-tests.ps1
           .\tests\runtime-tests.ps1
+          .\tests\match-tests.ps1
           .\tests\model-switch-tests.ps1
           .\tests\start-tests.ps1
           .\tests\benchmark-tests.ps1

@@ -232,6 +232,11 @@
       "reason": "Executes FastLLM.cmd under each script policy; own launcher job in test.yml."
     },
     {
+      "suite": "match-tests",
+      "class": "ci",
+      "reason": "Mock-only: seams, the mock server, no GPU, no network, no admin. On the elevated hosted runner its command-line child cases assert the standard-user refusal and the match refusals behind it run in-process."
+    },
+    {
       "suite": "native-host-inventory-tests",
       "class": "ci",
       "reason": "Inventory/hardware-report logic over fixtures; already wired in test.yml."

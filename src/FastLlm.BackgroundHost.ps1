@@ -58,7 +58,7 @@ function Get-FastLlmBackgroundSourcePins {
         'src/FastLlm.Soak.ps1','src/FastLlm.VulkanMemoryPolicy.ps1','src/FastLlm.SelfTest.ps1','src/FastLlm.DeviceBinding.ps1','src/FastLlm.SpillCheck.ps1','src/FastLlm.ApiKey.ps1','src/FastLlm.Sidecar.ps1','src/FastLlm.Vision.ps1','src/FastLlm.Speculation.ps1','src/WindowsGpuProcessMemory.cs','src/WindowsBootTime.cs',
         'tools/collect-vulkan-luid-join.ps1','src/WindowsVulkanLuidJoin.cs','src/WindowsPciAddress.cs',
         'src/FastLlm.DriverGuidance.ps1',
-        'src/FastLlm.DriverGuidanceView.ps1','src/FastLlm.PrerequisiteDiagnostics.ps1',
+        'src/FastLlm.DriverGuidanceView.ps1','src/FastLlm.PrerequisiteDiagnostics.ps1','src/FastLlm.Match.ps1',
         'src/ProcessHost.cs','src/WindowsInventory.ps1',
         'src/WindowsInventory.cs','src/WindowsGpuIdentity.cs',
         'src/WindowsHostInventory.cs','src/WindowsGpuTelemetry.cs',

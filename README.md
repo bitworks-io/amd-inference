@@ -53,6 +53,10 @@ Get-AuthenticodeSignature .\FastLLM-Setup-<version>.exe | Format-List Status, Si
 
 The exact certificate pins are described in [SECURITY.md](SECURITY.md). To check an existing install, run `fast-llm.ps1 doctor`; it reports `installIntegrity`.
 
+## Match the bench
+
+`fast-llm.ps1 match` runs the pinned speed test on your PC and prints one copyable line, or refuses with "NOT COMPARABLE" instead of printing a misleading number. It needs the model and engine already installed (run `install` first), starts and stops its own server, and changes none of your settings. The test, the line format and the exit codes are in [docs/BENCHMARK-METHODOLOGY.md](docs/BENCHMARK-METHODOLOGY.md).
+
 ## Updates
 
 FastLLM checks for a newer release at most once a day, with a single unauthenticated request to the GitHub API. You can turn this off in settings (`updateCheck`). The release channel is the `updateChannel` setting; pre-releases are offered only on the canary channel.
