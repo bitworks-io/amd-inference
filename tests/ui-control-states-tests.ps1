@@ -343,7 +343,7 @@ foreach($oc in @(@{serverPort=9090;want='The new port applies at the next start.
     Check ((Get-FastLlmUiSettingsSavedNote -RunActive $true -Before $oldBefore -After ([pscustomobject]$aft)) -ceq $oc.want) "classic notes: a pair that differs only in an old key gives today's note ($($oc.want))"
 }
 
-# The exit decision table (lead rulings: signout discards, hide keeps the edits).
+# The exit decision table: sign-out discards the edits, hide keeps them.
 function Decide([bool]$Dirty,[string]$Answer,[bool]$SaveOk,[string]$Reason){return [string](Get-FastLlmUiSettingsExitDecision -Dirty $Dirty -Answer $Answer -SaveOk $SaveOk -Reason $Reason)}
 foreach($rs in 'leave','close'){Check ([string](Get-FastLlmUiSettingsExitDecision -Dirty $true -Answer 'save' -Reason $rs) -ceq 'save') "$rs save answered before Save ran says save"}
 Check ([string](Get-FastLlmUiSettingsExitDecision -Dirty $true -Answer 'save' -Reason 'hide') -ceq 'go') 'hide never needs Save'

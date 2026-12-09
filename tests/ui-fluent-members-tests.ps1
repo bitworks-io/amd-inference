@@ -970,7 +970,7 @@ foreach($pr in $hcFails){Write-Host "FINDING: $pr"}
 Check ($hcFails.Count -eq 0) 'high contrast: the theme sets the popup surface (FastLlm.FlyoutBrush) to SystemColors.WindowBrush, in the high-contrast branch only'
 $hcLine="Set-FastLlmUiResourceValue -Dictionary `$dictionary -Key 'FastLlm.FlyoutBrush' -Value ([System.Windows.SystemColors]::WindowBrush)"
 $hcGone=$hcShell.Replace($hcLine,'# (the high-contrast FlyoutBrush override was here)')
-Check ($hcGone -cne $hcShell -and (Get-HcFlyoutPinFailures $hcGone).Count -ge 1) 'mutation check: the high-contrast FlyoutBrush override replaced by a comment is flagged (lead gate F6)'
+Check ($hcGone -cne $hcShell -and (Get-HcFlyoutPinFailures $hcGone).Count -ge 1) 'mutation check: the high-contrast FlyoutBrush override replaced by a comment is flagged'
 $hcMoved=$hcGone.Replace("Set-FastLlmUiResourceValue -Dictionary `$dictionary -Key 'FastLlm.FocusBrush' -Value `$dictionary['FastLlm.AccentFillBrush']","Set-FastLlmUiResourceValue -Dictionary `$dictionary -Key 'FastLlm.FocusBrush' -Value `$dictionary['FastLlm.AccentFillBrush']`n        $hcLine")
 Check ($hcMoved -cne $hcGone -and (Get-HcFlyoutPinFailures $hcMoved).Count -ge 1) 'mutation check: the override moved into the light/dark branch is flagged'
 # Disabled controls look disabled (lab canary): high contrast keeps GrayText, Control and GrayText; light and dark take the Fluent disabled tokens, so the
@@ -1618,7 +1618,7 @@ Check ((Get-HostTextFindings $shellText $harnessText.Replace("    `$sv.SetResour
 Check ((Get-HostTextFindings $shellText.Replace('FontSize="{DynamicResource FastLlm.BodySize}"','FontSize="14"') $harnessText).Count -ge 1) 'mutation check: a Window with a literal font size is flagged (D)'
 # ===== end PR 3b review fix round 1 =====
 
-# ===== PR 3b: every new user-visible fluent string, exact text (lead gate F3/F9) =====
+# ===== The approved fluent strings of the Models and Tools pages and the number boxes, exact text =====
 # The approved wording, written out here as literals (never read back from the table), so a one-character change to any of them fails on macOS.
 # The Windows steps compare against the table entry and cannot see a changed string.
 $approvedStrings3b=[ordered]@{
@@ -1668,7 +1668,7 @@ Check (@(Get-ApprovedStringFindings $homeStringsText.Replace("'Engine components
 Check (@(Get-ApprovedStringFindings $homeStringsText.Replace("    SpinDown             = 'Decrease'`n",'')).Count -ge 1 -or @(Get-ApprovedStringFindings $homeStringsText.Replace("    SpinDown             = 'Decrease'`r`n",'')).Count -ge 1) 'mutation check: a missing approved key is flagged'
 # ===== end PR 3b: approved strings =====
 
-# ===== PR 3c: every new user-visible fluent string, exact text (the 3b lead-gate rule, applied to 3c) =====
+# ===== The approved fluent strings of the Settings page and its save prompt, exact text (the same rule as above) =====
 $approvedStrings3c=[ordered]@{
     SettingsServer     = 'Server'
     SettingsStarting   = 'Starting'
@@ -1694,7 +1694,7 @@ Check (@(Get-Approved3cStringFindings $homeStringsText.Replace('"Don''t save"','
 Check (@(Get-Approved3cStringFindings $homeStringsText.Replace("'Components and updates'","'Components & updates'")).Count -ge 1) 'mutation check: a heading reworded is flagged'
 # ===== end PR 3c: approved strings =====
 
-# ===== PR 4a: the box captions, exact text (lead ruling D3; the 3b lead-gate rule applied to 4a) =====
+# ===== The box captions, exact text (the same rule as above) =====
 $approvedStrings4a=[ordered]@{ BoxOK = 'OK'; BoxCancel = 'Cancel'; BoxYes = 'Yes'; BoxNo = 'No' }
 function Get-Approved4aStringFindings([string]$Text){
     $f=New-Object System.Collections.ArrayList
@@ -2340,7 +2340,7 @@ function Get-SettingsFlowFindings([string]$Text){
         $reasonArgs=@($closeFn[0].FindAll({param($n) & $isCall $n 'Resolve-FastLlmUiFluentSettingsExit'},$true))
         if($reasonArgs.Count -ne 1 -or $reasonArgs[0].Extent.Text -cnotmatch "-Reason 'close'"){[void]$found.Add("the close entry point does not resolve with -Reason 'close'")}
     }
-    # 2. The prompt: Enter, Escape and the first focus all land on Cancel (lead ruling 3); the tray menu is made unavailable before it shows and restored in a finally.
+    # 2. The prompt: Enter, Escape and the first focus all land on Cancel; the tray menu is made unavailable before it shows and restored in a finally.
     $prompt=@(& $fnOf 'Show-FastLlmUiFluentSavePrompt')
     if($prompt.Count -ne 1){[void]$found.Add('Show-FastLlmUiFluentSavePrompt is not defined exactly once')}
     else{
@@ -2657,7 +2657,7 @@ $seamUiText=Get-NormalizedText $path
 $seamShellText=Get-NormalizedText (Join-Path $root 'src/FastLlm.UiFluentShell.ps1')
 function Edit-SeamPlant([string]$Text,[string]$From,[string]$To){ if($Text.IndexOf($From,[StringComparison]::Ordinal) -lt 0){throw "FAIL: seam plant anchor missing: $From"}; return $Text.Replace($From,$To) }
 $seamParams='$Owner,[string]$Text,[string]$Caption,[string]$Buttons=''OK'',[string]$Icon=''None'',[string]$DefaultButton=''Button1'''
-# Ruling c: every direct MessageBox.Show left in the window script, by enclosing function and count. A new direct call anywhere fails the suite.
+# Every direct MessageBox.Show left in the window script, by enclosing function and count. A new direct call anywhere fails the suite.
 #  ShowUiMessageBox: the passthrough itself. ShowFailure and EnsureTrayIcon: the window cannot be restored (native by design, 6.6).
 #  BuildUiSettingsDialog and ShowUiSettings: the classic Settings dialog, unreachable in the Fluent window (its page replaces it); deleted at the flip.
 $seamViewKeys=@{MessageBox='Show-FastLlmUiFluentMessageBox';ShowUiSideResult='Show-FastLlmUiFluentSideResult';ShowDriverGuidance='Show-FastLlmUiFluentDriverGuidance';ShowLicenseSettingConfirm='Show-FastLlmUiFluentLicenseSettingConfirm';ShowComponentConsent='Show-FastLlmUiFluentComponentConsent';ShowExactModelConsent='Show-FastLlmUiFluentExactModelConsent';ShowVcInstallReview='Show-FastLlmUiFluentVcInstallReview';ShowSetupAttention='Show-FastLlmUiFluentSetupAttention';ShowRecipeChooser='Show-FastLlmUiFluentRecipeChooser'}
@@ -4234,7 +4234,7 @@ Test-SaPlant 'the inline pin flags an edit that does not refresh the message' $s
 Test-SaPlant 'the inline pin flags the message not polite' $settingsText.Replace('x:Name="SettingsEmbeddingPortSame" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource FastLlm.CautionTextBrush}"
                          AutomationProperties.LiveSetting="Polite"','x:Name="SettingsEmbeddingPortSame" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource FastLlm.CautionTextBrush}"') $settingsText ${function:Get-SaInlineFindings}
 
-# ---- (d) the rows are shown or enabled only from the view (A4 and the Long ruling), never unconditionally ----
+# ---- (d) the rows are shown or enabled only from the view, never unconditionally ----
 function Get-SaViewFindings([string]$Text){
     $f=New-Object System.Collections.ArrayList
     $fn=Get-SaFn $Text 'Set-FastLlmUiFluentSettingsAdditionsView'

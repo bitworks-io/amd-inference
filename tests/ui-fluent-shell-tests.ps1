@@ -299,9 +299,9 @@ function Invoke-A10-Owner {
     Check-NoExceptions 'A10'
 }
 
-# PR 3c (named test change, ruling I1): the 3a known gap is closed. The classic call site is now GetUiSettingsDialogMaxHeight $form.Handle (Screen.FromHandle), and
+# A known gap is closed (a named test change): the classic call site is now GetUiSettingsDialogMaxHeight $form.Handle (Screen.FromHandle), and
 # it works through the form adapter: the REAL function of fast-llm-ui.ps1 (taken by name with the parser) returns the working-area height of the adapter window's
-# screen, the same number Screen.FromHandle gives for the real hwnd. Screen.FromControl($form) still throws on the adapter (the reason for the ruling).
+# screen, the same number Screen.FromHandle gives for the real hwnd. Screen.FromControl($form) still throws on the adapter, which is why the call site changed.
 function Invoke-A11-ScreenGap {
     $s = New-Scn 'a11'; $form = $s.Form
     $msg = ''
