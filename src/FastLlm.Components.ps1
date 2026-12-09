@@ -3,7 +3,7 @@
 # Windows PowerShell 5.1-safe; ASCII only.
 Set-StrictMode -Version 2
 
-# Spec section 2.7: what experimental means, that Bitworks has not reproduced the recipe, and where each component comes from.
+# What experimental means, that Bitworks has not reproduced the recipe, and where each component comes from.
 $script:FastLlmExperimentalParagraph = 'Experimental community recipes are setups that other people published and that Bitworks has not reproduced. ' +
     'Experimental means they may be slow, unstable or fail on your card, and the speed they claim has not been confirmed by Bitworks. ' +
     'Each component comes from its listed official source and is checked against its pinned hash before it is used. ' +

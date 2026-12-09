@@ -4,8 +4,7 @@
 # enforce (the supervisor, Runtime.ps1) fails a start whose binding is not bound, or whose post-load device check fails, with a typed
 # DeviceBindingFailed failure that is never routed to model recovery. Default is off; with off none of this code runs (no collector
 # child, no state field, no device-identity.json access).
-# Design: docs/research/W03-PER-START-DEVICE-BINDING-DESIGN-2026-10-07.md (revision 2); build spec:
-# docs/superpowers/specs/2026-10-07-w03-phase-a-build-spec.md. No host values are embedded in this file.
+# No host values are embedded in this file.
 
 $script:FastLlmDeviceIdentityFileName = 'device-identity.json'
 $script:FastLlmDeviceIdentitySchema = 'fastllm.device-identity.v1'

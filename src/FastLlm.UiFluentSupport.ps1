@@ -1,5 +1,5 @@
 # What happens on a PC that cannot run WPF: the support decision, the execution-policy flag rule,
-# the approved texts (spec 6.9, verbatim) and the run-log event. No window opens on such a PC; the caller exits with code 3.
+# the approved texts (verbatim) and the run-log event. No window opens on such a PC; the caller exits with code 3.
 Set-StrictMode -Version 2.0
 
 # Pure decision. On Windows PowerShell 5.1 the .NET Framework Release must be an integer >= 461308 (4.7.1); then the WPF assemblies must load.

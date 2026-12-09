@@ -1652,7 +1652,7 @@ function Invoke-FastLlmSupervisedServer {
         Add-FastLlmRunLogEvent -InstallRoot $InstallRoot -State $state -Event 'api-check' -Fields { Get-FastLlmRunLogApiCheckFields -Canary $state.canary }
         if ($hostProcess.Process.HasExited) { throw 'Server exited during canary.' }
         $hostProcess.DiscardOutput()
-        # The self-test (spec 4.2 step 5, 4.3) completes BEFORE any ready announcement: the status phase stays 'checking', no Ready line is printed
+        # The self-test completes BEFORE any ready announcement: the status phase stays 'checking', no Ready line is printed
         # and the last-ready recovery record is not rewritten until the verdict is in. A hard fail therefore leaves the previous record intact for recovery.
         $spillStep = $null
         if ($SelfTest) {

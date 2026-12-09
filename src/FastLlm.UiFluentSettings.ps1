@@ -817,7 +817,7 @@ function Invoke-FastLlmUiFluentSettingsSave {
     $current = $st['Current']
     $before = $current
     $held = $st['Held']
-    # A fluent-only guard (A3): the embeddings port equal to the server port with Embeddings on is refused before any write, so nothing is written and the
+    # A fluent-only guard: the embeddings port equal to the server port with Embeddings on is refused before any write, so nothing is written and the
     # edits stay. The inline message (already showing) says why, and the focus goes to the port box.
     if ([string] $held.embeddings -ceq 'on' -and [int] $held.embeddingPort -eq [int] $held.port) {
         Update-FastLlmUiFluentSettingsEmbeddingPortView

@@ -22,7 +22,7 @@ $script:FastLlmUiFluentStrings = [ordered]@{
     QuickActions     = 'Quick actions'
     Activity         = 'Activity'
     OpenChatWhy      = 'Turn on the local chat page in Settings and start FastLLM'
-    # PR 3a: page headings, the collapsed pane format, the Copy automation name and the greyed-reason lines of Tools and Connect.
+    # Page headings, the collapsed pane format, the Copy automation name and the greyed-reason lines of Tools and Connect.
     ToolsTroubleshooting = 'Troubleshooting'
     ToolsBackgroundRun   = 'Background run'
     ToolsDownloads       = 'Official downloads'
@@ -34,9 +34,9 @@ $script:FastLlmUiFluentStrings = [ordered]@{
     WhyAttached          = 'Already attached to the background run'
     WhyNoBackgroundRun   = 'No background run is ready to attach'
     WhyNotRunning        = 'Start FastLLM first'
-    # PR 3b: the automation name of the Copy full output button in the Activity header (the failure bar's keeps the adapter caption).
+    # The automation name of the Copy full output button in the Activity header (the failure bar's keeps the adapter caption).
     CopyFullOutputActivity = 'Copy full output (Activity)'
-    # PR 3b: the Models page headings, the Remove and spin button names and the three greyed-reason lines.
+    # The Models page headings, the Remove and spin button names and the three greyed-reason lines.
     ModelsStartWith      = 'Model to start with'
     ModelsStartOptions   = 'Start options'
     ModelsComponents     = 'Engine components'
@@ -46,14 +46,14 @@ $script:FastLlmUiFluentStrings = [ordered]@{
     WhyNoPreview         = 'Start once to preview a setup first'
     WhyBackgroundRun     = 'Available when the background run has ended'
     WhyNoLeftovers       = 'No leftover partial downloads were found'
-    # PR 3c: the Settings page headings, the Discard action and the unsaved-changes prompt (its title, Save and Cancel are today's strings).
+    # The Settings page headings, the Discard action and the unsaved-changes prompt (its title, Save and Cancel are today's strings).
     SettingsServer       = 'Server'
     SettingsStarting     = 'Starting'
     SettingsComponents   = 'Components and updates'
     Discard              = 'Discard'
     SavePrompt           = 'Save your changes?'
     DontSave             = "Don't save"
-    # PR 4a: the four message box captions (Windows draws them in the system language on today's window; the fluent box shows these, so a localisation picks them up).
+    # The four message box captions (Windows draws them in the system language on today's window; the fluent box shows these, so a localisation picks them up).
     BoxOK                = 'OK'
     BoxCancel            = 'Cancel'
     BoxYes               = 'Yes'
@@ -84,8 +84,8 @@ $script:FastLlmUiFluentGlyphs = @{
 }
 
 # Where the Activity header's Copy full output button is hosted. The button is built in code (registered XAML is constant markup only) and put in the slot
-# this value names. 'Tag' (the plan's first choice) puts it in the Expander's Tag, which the shell's Expander style presents beside the toggle. If the Windows
-# check (pages step P16) shows the Tag hosting fails, change this ONE value to 'Body': the button becomes the first child of the Expander's body (the named
+# this value names. 'Tag' (the first choice) puts it in the Expander's Tag, which the shell's Expander style presents beside the toggle. If the Windows
+# check shows the Tag hosting fails, change this ONE value to 'Body': the button becomes the first child of the Expander's body (the named
 # ActivityBody panel), right-aligned above the Activity box (the tab order stays toggle, copy, box). Nothing else changes.
 $script:FastLlmUiFluentActivityCopySlot = 'Tag'
 
@@ -482,14 +482,14 @@ function Register-FastLlmUiFluentHomePage {
     Register-FastLlmUiFluentPage -Id 'Home' -Element $Page -Nav 'NavHome' -Status $Els['StatusDetail'] -StatusKeepsText
 }
 
-# The Connect an app quick action. Once the Connect page is registered it opens that page and puts the focus on its pane item; until then (Task 7
-# registers it) it raises the adapter click, which runs the orchestration's dialog exactly as before. Nothing here changes when Connect registers.
+# The Connect an app quick action. Once the Connect page is registered it opens that page and puts the focus on its pane item; until then
+# it raises the adapter click, which runs the orchestration's dialog exactly as before. Nothing here changes when Connect registers.
 function Invoke-FastLlmUiFluentHomeConnect {
     [CmdletBinding()] param()
     if (Test-FastLlmUiFluentPageRegistered -Id 'Connect') { $null = Set-FastLlmUiFluentPage -Id 'Connect' -FocusNav }
 }
 
-# Switch model on Home. Once the Models page is registered it opens that page and puts the focus on its pane item; until then (Task 6 registers it)
+# Switch model on Home. Once the Models page is registered it opens that page and puts the focus on its pane item; until then
 # it raises the adapter click, which runs the orchestration's picker dialog exactly as before.
 function Invoke-FastLlmUiFluentHomeSwitch {
     [CmdletBinding()] param()
