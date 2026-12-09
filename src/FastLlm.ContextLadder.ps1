@@ -1,6 +1,6 @@
 #requires -Version 5.1
-# W11 context-ladder tool: one client, one slot, one supervised normal server. Private lab report only; every qualification flag stays false.
-# Spec: docs/research/CONTEXT-LADDER-TOOL-SPEC-2026-10-06.md. Dot-sourced inside the FastLlm module scope (see tools/context-ladder.ps1)
+# The context-ladder tool: one client, one slot, one supervised normal server. Private lab report only; every qualification flag stays false.
+# Dot-sourced inside the FastLlm module scope (see tools/context-ladder.ps1)
 # so it can use the internal helpers (Get-FastLlmStatus, Invoke-FastLlmHttp, Get-FastLlmPromptArtifactSha256,
 # ConvertFrom-FastLlmBenchmarkResponse, Get-FastLlmStatistics). It does not copy or modify the producer.
 # No prompt, filler or completion text is ever stored in the report; failures use fixed codes, never exception text.

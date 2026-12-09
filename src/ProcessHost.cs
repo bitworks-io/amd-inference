@@ -36,7 +36,7 @@ namespace Bitworks.FastLlm {
         // is available. Retain only the backend name and BDF, never the description.
         private static readonly Regex SelectedDeviceLine = new Regex(@"llama_prepare_model_devices:\s+using device\s+(Vulkan[0-9]{1,2}|ROCm[0-9]{1,2})\s+\(.{1,512}\)\s+\(([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7])\)\s+-\s+[0-9]{1,12}\s+MiB free\s*$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
         private static readonly Regex SelectedDeviceUnknownIdLine = new Regex(@"llama_prepare_model_devices:\s+using device\s+(Vulkan[0-9]{1,2}|ROCm[0-9]{1,2})\s+\(.{1,512}\)\s+\(unknown id\)\s+-\s+[0-9]{1,12}\s+MiB free\s*$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-        // Server device list capture (W03 enforce input). Exactly two line shapes are retained, nothing else:
+        // Server device list capture (the device-binding enforce input). Exactly two line shapes are retained, nothing else:
         //   the level-4 device_info entries   "  - <name>: <desc> (<total> MiB, <free> MiB free)"   (common.cpp prints "  - %-8s: %s (%zu MiB, %zu MiB free)")
         //   the llama_prepare_model_devices   "using device <name> (<desc>) (<BDF or unknown id>) - <free> MiB free"   lines
         // b10698 common_init() turns on the log prefix and timestamps, so a real line is "<M.SS.mmm.uuu> <L> " (level letter I/W/E/D) followed by the

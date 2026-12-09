@@ -1,5 +1,5 @@
 # Loaded into FastLlm.psm1. Vulkan Resizable-BAR mitigation policy (-VulkanBarMitigation), advisory Resizable-BAR
-# detector and advisory post-Ready throughput canary. Every default is OFF; see docs/research/VULKAN-BAR-MITIGATION-IMPLEMENTATION.md.
+# detector and advisory post-Ready throughput canary. Every default is OFF.
 # Nothing here changes the catalog, the engine arguments or any default child environment.
 
 # off | on | auto. off = no mitigation; on = set GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1 on the Vulkan lane; auto = only when

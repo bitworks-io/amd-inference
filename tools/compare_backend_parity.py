@@ -3,7 +3,7 @@
 It reads the two reports written by tools/backend-parity-diagnostic.ps1 (-Target Normal and
 -Target CpuReference), verifies both are complete and bound to the same model, engine, catalog and G1 request
 body, checks validity (the G3 positive control passed in both arms) and emits exactly one classification
-predeclared in docs/research/QWEN38-BACKEND-PARITY-PROTOCOL-2026-10-06.md.
+predeclared in the diagnostic's protocol.
 
 It never reads a model or contacts a server, and the output is deterministic for the same input bytes. No
 throughput, speed, quality-qualification, GDN or general-correctness claim follows from any classification.

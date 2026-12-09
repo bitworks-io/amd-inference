@@ -1,4 +1,4 @@
-# Experimental switch, component list formatting and the experimental-recipe gate (community components, C1).
+# Experimental switch, component list formatting and the experimental-recipe gate (community components).
 # Dot-sourced ONLY by fast-llm.ps1 and fast-llm-ui.ps1, never by src/FastLlm.psm1: the producer inputs stay as they are.
 # Windows PowerShell 5.1-safe; ASCII only.
 Set-StrictMode -Version 2

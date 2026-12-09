@@ -2467,7 +2467,7 @@ function Install-FastLlmEngines {
     }
 }
 
-# ---- Community components (C1): verified side-by-side install, inventory and removal ----
+# ---- Community components: verified side-by-side install, inventory and removal ----
 
 # Component ids and versions become folder names. On top of the simple leaf rule: no trailing dot or space (Windows strips them, so 'abc.' and
 # 'abc' would be one folder) and no reserved device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9), with or without an extension.
@@ -4120,7 +4120,7 @@ function Start-FastLlmServer {
         # Opt-in, internal: passed only for match's child start. The start leaves no last-ready, device-identity or self-test record at Ready.
         [switch] $NoReadyRecords,
 
-        # W03 Phase A per-start device binding. off is byte-identical to a start without the parameter; record observes only;
+        # Per-start device binding. off is byte-identical to a start without the parameter; record observes only;
         # enforce fails the start (typed, never recovered) when the binding is not bound or the post-load device check fails.
         [ValidateSet('off', 'record', 'enforce')]
         [string] $DeviceBinding = 'off',

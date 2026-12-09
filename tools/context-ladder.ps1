@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Thin CLI for the W11 context ladder (one client, one slot, one supervised normal server). Private lab report, never a qualification.
+# Thin CLI for the context ladder (one client, one slot, one supervised normal server). Private lab report, never a qualification.
 [CmdletBinding()]
 param([string]$InstallRoot=(Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Bitworks/FastLLM'),
       [Parameter(Mandatory=$true)][string]$OutputPath,

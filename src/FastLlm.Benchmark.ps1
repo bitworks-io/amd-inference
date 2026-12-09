@@ -92,8 +92,7 @@ function ConvertFrom-FastLlmBenchmarkResponse {
 # ---------------------------------------------------------------------------
 # v-next additions. Everything above this line is byte-identical to the
 # reviewed c8b64fe0 producer (statistics, prompt artifact digest, response
-# parsing). Sample semantics are unchanged; see docs/research/
-# BENCHMARK-PRODUCER-VNEXT-SPEC-2026-10-06.md.
+# parsing). Sample semantics are unchanged.
 # ---------------------------------------------------------------------------
 
 # Test seam: tests install scriptblocks by name; production leaves this empty.
@@ -2082,7 +2081,7 @@ function Invoke-FastLlmBenchmark {
                 $serializeFault=Get-FastLlmBenchmarkSeam 'FailureSerializeFault'
                 if($serializeFault){& $serializeFault}
                 $failureBytes=[Text.Encoding]::UTF8.GetBytes(($failureReport|ConvertTo-Json -Depth 16))
-                # Same pattern as Write-FastLlmBenchmarkOutputFile (S2): a failed write deletes only the file this call created, so no empty or partial failure.json remains.
+                # Same pattern as Write-FastLlmBenchmarkOutputFile: a failed write deletes only the file this call created, so no empty or partial failure.json remains.
                 $failureFile=$null;$failureCreated=$false
                 try{
                     $failureFile=[IO.File]::Open($failurePath,'CreateNew','Write','None')
