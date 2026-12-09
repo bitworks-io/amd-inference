@@ -330,7 +330,7 @@ try{
 
     New-Case;$mock::TotalSlots=2
     $slots=Run-Ladder
-    Check ($null -ne $slots.failure -and $slots.failure -match 'exactly one server slot' -and $null -eq $slots.report -and $mock::CountLog('/completion') -eq 0) 'a server with more than one slot is refused before any workload request'
+    Check ($null -ne $slots.failure -and $slots.failure -ceq 'The context ladder supports exactly one server slot.' -and $null -eq $slots.report -and $mock::CountLog('/completion') -eq 0) 'a server with more than one slot is refused before any workload request'
     New-Case;Write-LadderStatus $runId 'loading'
     $loading=Run-Ladder
     Check ($null -ne $loading.failure -and $loading.failure -match 'wait for ready' -and $null -eq $loading.report -and $mock::GetLog().Count -eq 0) 'a server that is not ready is refused before any request'

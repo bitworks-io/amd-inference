@@ -274,5 +274,27 @@ class SourceManifestPublicTreeTest(unittest.TestCase):
             self.assertIn("tools/build-sbom.py", entries)
 
 
+class NoticesInformationalTest(unittest.TestCase):
+    """The notice inventory lists no extra files: its "informational" key is always an empty list."""
+
+    def test_informational_is_empty_whatever_files_the_root_holds(self):
+        import importlib.util as _ilu
+        spec = _ilu.spec_from_file_location("fastllm_build_sbom_informational", SCRIPT)
+        sbom = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(sbom)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Any file list the generator still carries is planted too, so a leftover list fails here.
+            planted = list(getattr(sbom, "INFORMATIONAL", ())) + ["docs/research/notice-matrix.json", "docs/research/provenance.json"]
+            for relative in planted:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("{}", encoding="utf-8")
+            data = json.loads(sbom.build_notices(root, CATALOG))
+            self.assertIn("informational", data)
+            self.assertEqual(data["informational"], [])
+            self.assertFalse(hasattr(sbom, "INFORMATIONAL"))
+
+
 if __name__ == "__main__":
     unittest.main()
