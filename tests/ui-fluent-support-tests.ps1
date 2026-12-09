@@ -193,7 +193,7 @@ try{
     Check ($out4[0] -ceq (Get-FastLlmUiUnsupportedText -Reason 'dotnet-too-old' -Folder $F -PolicyFlag '-ExecutionPolicy RemoteSigned ')) 'a working read of Restricted still adds the flag'
 }finally{ if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force} }
 
-# --- the window script's own support check, run for real (lead gate M2) ---
+# --- the window script's own support check, run for real ---
 # The two statements of fast-llm-ui.ps1 that decide it ($fluentSupport=Test-FastLlmUiFluentHost and the if that shows the message and exits 3) are taken by AST
 # and run in a child PowerShell with stubs: an unsupported PC shows the message, exits 3 and builds no window; a supported PC goes on to build the window.
 $uiAst=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'fast-llm-ui.ps1'),[ref]$null,[ref]$null)

@@ -198,7 +198,7 @@ function Invoke-PagesBoxTablePins([string]$UiPath) {
             Check-BoxPin $ok "P41 pin: row $($row.Id) the key plan gives the table's Enter, Escape and close box" "plan enter='$($plan['enter'])' escape='$($plan['escape'])' close='$($plan['close'])' closeEnabled=$($plan['closeEnabled']) / table enter='$($exp.Enter)' escape='$($exp.Escape)' close='$($exp.X)' closeEnabled=$($exp.XEnabled)"
         }
     }
-    # No is the default and the Escape answer of every Yes/No box (the owner's ruling; D2 parity, which kept Yes for Create a new key and Close FastLLM, is retired)
+    # No is the default and the Escape answer of every Yes/No box (the earlier exception that kept Yes for Create a new key and Close FastLLM is retired)
     foreach ($row in @($table | Where-Object { $_.Buttons -ceq 'YesNo' })) {
         $exp = Get-PagesBoxExpect $row.Buttons $row.Default
         Check-BoxPin ([string]$exp.Enter -ceq 'No' -and [string]$exp.Escape -ceq 'No' -and [string]$row.Default -ceq 'Button2') "P41 pin: Enter and Escape answer No for the Yes/No box $($row.Id) (its classic call passes Button2)" "enter='$($exp.Enter)' escape='$($exp.Escape)' default=$($row.Default)"
@@ -3702,7 +3702,7 @@ function Invoke-P31-Leave {
     $rec = Get-SettingsRec $d 0
     Check ((Get-FastLlmUiFluentCurrentPage) -ceq 'Home' -and $els.NavHome.IsSelected -and $els.NavSettingsList.SelectedIndex -eq -1 -and (Get-SettingsLogText) -ceq 'serving,refresh' -and [int]$script:setFx.serverPort -eq 9001 -and [string]$script:setFx.thinking -ceq 'off' -and (Test-SettingsRecClean $d)) 'P31 Save in the prompt: the typed (uncommitted) port and the thinking edit are saved and the page is left for Home' ((Get-SettingsPaneDetail) + ' ' + (Get-SettingsRecDetail $d))
     Check ([bool]$rec['Found'] -and [string]$rec['Buttons'] -ceq "Cancel|Don't save|Save" -and [bool]$rec['SaveEnabled'] -and [string]$rec['Body'] -ceq [string]$s.SavePrompt) 'P31 the prompt has Save, Dont save and Cancel, Save enabled, and the body is the SavePrompt text with no reason line' (Get-SettingsRecDetail $d)
-    Check ([bool]$rec['Found'] -and [string]$rec['AcceptText'] -ceq 'Cancel' -and [string]$rec['CancelText'] -ceq 'Cancel' -and [string]$rec['ActiveText'] -ceq 'Cancel') 'P31 the prompt: Enter (AcceptButton), Escape (CancelButton) and the first focus are all Cancel (lead ruling)' (Get-SettingsRecDetail $d)
+    Check ([bool]$rec['Found'] -and [string]$rec['AcceptText'] -ceq 'Cancel' -and [string]$rec['CancelText'] -ceq 'Cancel' -and [string]$rec['ActiveText'] -ceq 'Cancel') 'P31 the prompt: Enter (AcceptButton), Escape (CancelButton) and the first focus are all Cancel' (Get-SettingsRecDetail $d)
     Check ([bool]$rec['Found'] -and [long]$rec['Owner'] -eq $hwnd.ToInt64() -and -not [bool]$rec['WpfEnabledDuring']) 'P31 the prompt is owned by the WPF window handle and the window is disabled while it is up' "owner=$($rec['Owner']) expected=$($hwnd.ToInt64()) wpfEnabled=$($rec['WpfEnabledDuring'])"
     Check (($script:trayAvailability.ToArray() -join ',') -ceq 'False,True') 'P31 the prompt turned the tray menu off while open and on again after' "calls=$($script:trayAvailability.ToArray() -join ',')"
     # Save refused: stays, edits kept, key row marked
@@ -4058,7 +4058,7 @@ function Invoke-P38-SettingsAdditions {
     $shown = [System.Windows.Visibility]::Visible
     $two = $els.SettingsRequestsBox
 
-    # A. The Embeddings rows follow the two answers read on Enter and the saved value (lead ruling A4): neither hides them, an available model or a saved 'on' shows them.
+    # A. The Embeddings rows follow the two answers read on Enter and the saved value: neither hides them, an available model or a saved 'on' shows them.
     # The measured-setup probe answers two questions on Enter: Long at the held requests value, and 2 for the held profile (fixture: default, 1).
     $probesBefore = @{ emb = [int]$script:setProbeCalls['emb']; long = [int]$script:setProbeCalls['long']; asked = [int]$script:setProbeAsked.Count }
     $null = Open-SettingsPage @{ embAvail = $false; embeddings = 'off' }
