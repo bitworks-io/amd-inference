@@ -1010,7 +1010,7 @@ function Invoke-P0-ShellStart {
 }
 
 # P-steps for the later tasks go here, in order (each is a function named Invoke-P<n>-<Name> that returns early when $script:shellOk is false):
-# P-SLOT task 5 filled below: P1, P2, P6, P14
+# P-SLOT filled below: P1, P2, P6, P14
 # ---- The page host, the navigation, the page status line ----
 # Tools and Connect do not exist yet (until their real pages are registered). These steps register minimal test-only pages for them when the shell
 # has not, so the host is tested with Home plus a page that is not Home. Each hook records what ran.
