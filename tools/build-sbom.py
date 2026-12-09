@@ -25,10 +25,6 @@ SPDX_IDS = frozenset({"MIT", "Apache-2.0"})
 CATALOG_FILE = "config/catalog.json"
 NOTICES_FILE = "THIRD_PARTY_NOTICES.md"
 LICENSE_DIRS = ("licenses", "LICENSES", "third_party")
-INFORMATIONAL = (
-    "docs/research/LEMONADE-B1339-FILE-NOTICE-MATRIX.json",
-    "docs/research/LEMONADE-B1339-NOTICE-PROVENANCE.json",
-)
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -402,13 +398,6 @@ def build_notices(root: Path, catalog_path: Path, nuget_lock: Path | None = None
             gap("nuget-licenses-undeclared", "release-blocker",
                 "NuGet packages in the lab NuGet lock file have no recorded license.")
 
-    informational = []
-    for relative in INFORMATIONAL:
-        path = root / relative
-        if path.is_file():
-            informational.append({"path": relative, "sha256": sha256_bytes(path.read_bytes()),
-                                  "note": "private HIP experiment evidence; not part of any release inventory"})
-
     components.sort(key=lambda c: c["id"])
     gaps.sort(key=lambda g: g["id"])
     document = {
@@ -418,7 +407,7 @@ def build_notices(root: Path, catalog_path: Path, nuget_lock: Path | None = None
         "project": project,
         "components": components,
         "gaps": gaps,
-        "informational": informational,
+        "informational": [],
     }
     return encode(document)
 

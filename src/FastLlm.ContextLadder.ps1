@@ -572,7 +572,7 @@ function Invoke-FastLlmContextLadder {
         $effectiveContext=Get-FastLlmContextLadderProperty (Get-FastLlmContextLadderProperty $props 'default_generation_settings') 'n_ctx'
         $totalSlots=Get-FastLlmContextLadderProperty $props 'total_slots'
         if(($effectiveContext -isnot [int] -and $effectiveContext -isnot [long]) -or [long]$effectiveContext -lt 1){throw 'The server did not report an effective per-slot context.'}
-        if(($totalSlots -isnot [int] -and $totalSlots -isnot [long]) -or [long]$totalSlots -ne 1){throw 'The context ladder supports exactly one server slot (concurrency is W10).'}
+        if(($totalSlots -isnot [int] -and $totalSlots -isnot [long]) -or [long]$totalSlots -ne 1){throw 'The context ladder supports exactly one server slot.'}
         $effectiveContext=[int]$effectiveContext
         $plan=@(Resolve-FastLlmContextLadderTierPlan -Tiers $Tiers -EffectiveContext $effectiveContext)
         $metricsBefore=Read-FastLlmContextLadderMetrics -Run $run
