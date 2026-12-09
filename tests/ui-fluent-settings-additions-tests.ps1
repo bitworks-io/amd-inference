@@ -172,7 +172,7 @@ function Get-ByteFindings([string]$Text){
         if(@(Get-ChildItem -LiteralPath $none -Force).Count -ne 0){[void]$f.Add('untouched Save with no settings.json created a file')}
     }
     finally{ $script:installPath=$keepInstall; $script:settingsRoot=$keepInstall }
-    # The lead's case in full: an invalid saved slots and profile stay, an unknown key stays, and embeddings is written.
+    # The full case: an invalid saved slots and profile stay, an unknown key stays, and embeddings is written.
     Write-Fixture $path $fixtures['every invalid saved value']
     $r=Invoke-PageSave $snippet $toggles['embeddings'].Change
     $a=ConvertFrom-Bytes $r.After

@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace FastLlmTests {
-    // In-process loopback mock for the W11 context-ladder tests. Separate from MockServer.cs on purpose.
+    // In-process loopback mock for the context-ladder tests. Separate from MockServer.cs on purpose.
     // The "tokenizer" counts alphanumeric words (JSON escapes count as whitespace), so token counts are deterministic.
     // Configuration is public static state, reset between test cases with Reset(). Compiles under C# 5.
     public static class ContextLadderMockServer {

@@ -706,7 +706,7 @@ $s = Seams-For-Old
 $r = Invoke-FastLlmReinstallPrevious -InstallRoot $e.Install -AppRoot $e.App -Approve $approveNever -Request $req.Request -UpdateSeams (Install-Seams $s)
 Check ($r.status -ceq 'refused' -and $r.reason -ceq 'update-checks-off' -and $s.Order.Count -eq 0) 'reinstall: with update checks off nothing is stopped, downloaded or run'
 
-# F1: the "newer release first" rule fails closed. A fresh check that cannot be read refuses; it is never read as "allowed".
+# The "newer release first" rule fails closed. A fresh check that cannot be read refuses; it is never read as "allowed".
 $e = New-ReinstallEnv
 $unreadable = @(
     @{ Name = 'a timeout'; Req = (New-ReinstallRequest -LatestThrows $true) },
@@ -728,7 +728,7 @@ Check ($r.status -ceq 'refused' -and $r.reason -ceq 'newer-release-available' -a
 $r = Resolve-FastLlmReinstall -InstallRoot $e.Install -AppRoot $e.App -Request (New-ReinstallRequest).Request
 Check ($r.decision -ceq 'eligible') 'fresh check: a readable, not-newer answer is eligible'
 
-# F5: the window passes the first check's result in, so no second request is made.
+# The window passes the first check's result in, so no second request is made.
 $e = New-ReinstallEnv
 foreach ($case in @(@{ Name = 'failed'; Check = [pscustomobject]@{ status = 'failed'; installed = $cur; latest = $null }; Reason = 'fresh-check-unreadable' },
                     @{ Name = 'a newer release'; Check = [pscustomobject]@{ status = 'available'; installed = $cur; latest = @{ version = '2026.10.17.1' } }; Reason = 'newer-release-available' },
@@ -744,7 +744,7 @@ $req = New-ReinstallRequest -LatestThrows $true
 $r = Resolve-FastLlmReinstall -InstallRoot (New-ReinstallEnv).Install -AppRoot $e.App -Request $req.Request -OfferOnly
 Check ($r.decision -ceq 'refused' -and $r.reason -ceq 'fresh-check-unreadable' -and $r.decision -cne 'eligible') 'offer: an update check that failed offers nothing'
 
-# F2/F4: what the person confirmed is what is replaced.
+# What the person confirmed is what is replaced.
 $e = New-ReinstallEnv
 $s = Seams-For-Old
 $changeInstalled = { param($From, $To) Set-Content -LiteralPath (Join-Path $e.App 'RELEASE.json') -Value (@{ version = '2026.10.17.1'; channel = 'stable' } | ConvertTo-Json); $true }.GetNewClosure()

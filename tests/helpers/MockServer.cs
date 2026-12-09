@@ -92,7 +92,7 @@ namespace FastLlmTests {
             Console.Error.WriteLine("resolve_fused_ops: Flash Attention enabled");
             // Real b10698 shapes: common_init() prefix (timestamp + level letter) and, for the device_info entry, the "cmn  %12.*s: " tag.
             // LOG_TRC logs at INFO level in b10698, so BOTH the device_info entry and the "using device" line carry level letter I (never D).
-            // W03 enforce post-load modes (pl-*) change exactly one property of the default pair so each check of the post-load check fails alone.
+            // The enforce post-load modes (pl-*) change exactly one property of the default pair so each check of the post-load check fails alone.
             string gpuName = "Vulkan0", gpuDesc = "AMD Radeon RX 7900 XTX", usingName = "Vulkan0", usingId = "0000:03:00.0";
             int gpuTotal = 24560;
             if (mode == "pl-name") { gpuName = "Vulkan1"; usingName = "Vulkan1"; }

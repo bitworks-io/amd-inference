@@ -1,6 +1,6 @@
 #requires -Version 5.1
-# The optional API key, wired: the capture filter (W1), the scrub where failures are recorded (W2), the same key for the stand-in start
-# (W3), the listener check before the key is sent (W4), the 401/200 proof, the settings actions and the marker sweeps. Everything runs
+# The optional API key, wired: the capture filter, the scrub where failures are recorded, the same key for the stand-in start,
+# the listener check before the key is sent, the 401/200 proof, the settings actions and the marker sweeps. Everything runs
 # against the native mock server and a fake protector: no engine, model, GPU, network or admin rights. The marker key is generated text
 # in the key format, never a real key.
 $ErrorActionPreference = 'Stop'
@@ -85,11 +85,11 @@ try {
     Reset-ListenerOwners
     InModule { Initialize-FastLlmProcessHost }
 
-    # ================= W1: the capture filter =================
-    Check ([Bitworks.FastLlm.ProcessHost]::IsSecretLine("0.00.123.456 I srv          main: api_keys: ****$markerTail", $null)) 'W1: the server line that prints the key tail is a secret line'
-    Check ([Bitworks.FastLlm.ProcessHost]::IsSecretLine('main: API_KEYS: 2 keys loaded', $null) -and [Bitworks.FastLlm.ProcessHost]::IsSecretLine('x LLAMA_API_KEY=whatever', $null)) 'W1: an api_key label in any letter case is a secret line'
-    Check ([Bitworks.FastLlm.ProcessHost]::IsSecretLine("request header Authorization: Bearer $marker", $marker)) 'W1: a line that holds the key itself is a secret line'
-    Check (-not [Bitworks.FastLlm.ProcessHost]::IsSecretLine('load_tensors: offloaded 41/41 layers to GPU', $marker) -and -not [Bitworks.FastLlm.ProcessHost]::IsSecretLine($null, $marker) -and -not [Bitworks.FastLlm.ProcessHost]::IsSecretLine('', $null)) 'W1: an ordinary line, an empty line and no line are not secret lines'
+    # ================= The capture filter =================
+    Check ([Bitworks.FastLlm.ProcessHost]::IsSecretLine("0.00.123.456 I srv          main: api_keys: ****$markerTail", $null)) 'capture filter: the server line that prints the key tail is a secret line'
+    Check ([Bitworks.FastLlm.ProcessHost]::IsSecretLine('main: API_KEYS: 2 keys loaded', $null) -and [Bitworks.FastLlm.ProcessHost]::IsSecretLine('x LLAMA_API_KEY=whatever', $null)) 'capture filter: an api_key label in any letter case is a secret line'
+    Check ([Bitworks.FastLlm.ProcessHost]::IsSecretLine("request header Authorization: Bearer $marker", $marker)) 'capture filter: a line that holds the key itself is a secret line'
+    Check (-not [Bitworks.FastLlm.ProcessHost]::IsSecretLine('load_tensors: offloaded 41/41 layers to GPU', $marker) -and -not [Bitworks.FastLlm.ProcessHost]::IsSecretLine($null, $marker) -and -not [Bitworks.FastLlm.ProcessHost]::IsSecretLine('', $null)) 'capture filter: an ordinary line, an empty line and no line are not secret lines'
     # The engine-surface fixtures record the log label(s) llama-server prints key material under, one list per audited tag. Every recorded
     # label, shaped like the engine's own line, must be dropped by the filter: a renamed label then fails here, not in a capture.
     function Get-UnfilteredSecretLabels($Fixtures) {
@@ -104,21 +104,21 @@ try {
         return , $missed.ToArray()
     }
     $surfaceFixtures = @(Get-ChildItem -LiteralPath (Join-Path $root 'tests/fixtures') -Filter 'engine-surface-b*.json' | Sort-Object Name | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json })
-    Check ($surfaceFixtures.Count -ge 3) 'W1: the engine-surface fixtures are found (one per audited tag)'
+    Check ($surfaceFixtures.Count -ge 3) 'capture filter: the engine-surface fixtures are found (one per audited tag)'
     $unfiltered = Get-UnfilteredSecretLabels $surfaceFixtures
-    Check ($unfiltered.Count -eq 0) ('W1: every secret log label recorded in every engine-surface fixture is a secret line (missed: ' + ($unfiltered -join ', ') + ')')
+    Check ($unfiltered.Count -eq 0) ('capture filter: every secret log label recorded in every engine-surface fixture is a secret line (missed: ' + ($unfiltered -join ', ') + ')')
     # Mutation proof, kept permanent: a copy of a fixture (never the committed one) with a made-up label must be reported as missed.
     $mutated = ($surfaceFixtures[0] | ConvertTo-Json -Depth 8 | ConvertFrom-Json)
     $mutated.secretLogLabels = @($mutated.secretLogLabels) + @('key_list')
     $mutatedMissed = Get-UnfilteredSecretLabels @($mutated)
-    Check ($mutatedMissed.Count -eq 1 -and $mutatedMissed[0] -eq ($mutated.tag + ' :: key_list')) 'W1: a made-up label in a test copy of a fixture is reported as not filtered (mutation proof)'
+    Check ($mutatedMissed.Count -eq 1 -and $mutatedMissed[0] -eq ($mutated.tag + ' :: key_list')) 'capture filter: a made-up label in a test copy of a fixture is reported as not filtered (mutation proof)'
     $noField = ($surfaceFixtures[0] | ConvertTo-Json -Depth 8 | ConvertFrom-Json)
     $noField.PSObject.Properties.Remove('secretLogLabels')
-    Check ((Get-UnfilteredSecretLabels @($noField)).Count -eq 1) 'W1: a fixture without secretLogLabels is reported, not passed'
+    Check ((Get-UnfilteredSecretLabels @($noField)).Count -eq 1) 'capture filter: a fixture without secretLogLabels is reported, not passed'
     $emptyField = ($surfaceFixtures[0] | ConvertTo-Json -Depth 8 | ConvertFrom-Json)
     $emptyField.secretLogLabels = @()
     $emptyMissed = Get-UnfilteredSecretLabels @($emptyField)
-    Check ($emptyMissed.Count -eq 1 -and $emptyMissed[0] -eq ($emptyField.tag + ' :: empty secretLogLabels')) 'W1: a fixture with an empty secretLogLabels list is reported, not passed'
+    Check ($emptyMissed.Count -eq 1 -and $emptyMissed[0] -eq ($emptyField.tag + ' :: empty secretLogLabels')) 'capture filter: a fixture with an empty secretLogLabels list is reported, not passed'
     $w1Script = Join-Path $temp 'w1-child.ps1'
     # A device-list shaped line with the api_keys label would be captured as a device entry (name api_keys, description the tail) without the filter.
     Set-Content -LiteralPath $w1Script -Encoding ASCII -Value @(
@@ -137,16 +137,16 @@ try {
         $w1Info.EnvironmentVariables['LLAMA_API_KEY'] = $marker
         $w1Host.DropLinesContaining($marker)
         $w1Host.Start($w1Info)
-        if (-not $w1Host.Process.WaitForExit(120000)) { throw 'the W1 child did not exit' }
+        if (-not $w1Host.Process.WaitForExit(120000)) { throw 'the capture-filter child did not exit' }
         $w1Wait = [Diagnostics.Stopwatch]::StartNew()
         while (-not $w1Host.OutputCompleted -and $w1Wait.ElapsedMilliseconds -lt 20000) { Start-Sleep -Milliseconds 50 }
         $w1Output = [string]$w1Host.Snapshot()
-        Check ($w1Output.Contains('offloaded 41/41') -and $w1Output.Contains('KV buffer size') -and $w1Output.Contains('ordinary line after the secret lines')) 'W1: ordinary lines before and after the secret lines are still captured'
-        Check (Test-NoLeak $w1Output) 'W1: neither the key nor its tail is in the in-memory output capture'
-        Check ($w1Output -cnotmatch '(?i)api_key') 'W1: no api_keys line reaches the output capture'
+        Check ($w1Output.Contains('offloaded 41/41') -and $w1Output.Contains('KV buffer size') -and $w1Output.Contains('ordinary line after the secret lines')) 'capture filter: ordinary lines before and after the secret lines are still captured'
+        Check (Test-NoLeak $w1Output) 'capture filter: neither the key nor its tail is in the in-memory output capture'
+        Check ($w1Output -cnotmatch '(?i)api_key') 'capture filter: no api_keys line reaches the output capture'
         $w1Captures = [string]$w1Host.FreezeStartupDiagnostics() + '|' + [string]$w1Host.FreezeDeviceInfoEntries() + '|' + [string]$w1Host.FreezeUsingDeviceEntries() + '|' + [string]$w1Host.PlacementSnapshot() + '|' + [string]$w1Host.DeviceListCaptureDiagnostics()
-        Check ((Test-NoLeak $w1Captures) -and $w1Captures -cnotmatch '(?i)api_key' -and [int]$w1Host.DeviceInfoLikeLines -eq 0) 'W1: a device-list shaped api_keys line never reaches the startup, placement or device captures'
-        Check ([int]$w1Host.SecretLinesDropped -eq 3) 'W1: exactly the three secret lines were dropped, and only their count is kept'
+        Check ((Test-NoLeak $w1Captures) -and $w1Captures -cnotmatch '(?i)api_key' -and [int]$w1Host.DeviceInfoLikeLines -eq 0) 'capture filter: a device-list shaped api_keys line never reaches the startup, placement or device captures'
+        Check ([int]$w1Host.SecretLinesDropped -eq 3) 'capture filter: exactly the three secret lines were dropped, and only their count is kept'
     }
     finally { $w1Host.Dispose() }
     # Without a key to look for, only the labelled lines are dropped; and the host never reads a child's environment to find one.
@@ -156,38 +156,38 @@ try {
         $w1PlainInfo.FileName = (Get-Process -Id $PID).Path
         $w1PlainInfo.Arguments = InModule { param($A) Join-FastLlmProcessArguments $A } @(, @('-NoLogo', '-NoProfile', '-File', $w1Script))
         $w1Plain.Start($w1PlainInfo)
-        if (-not $w1Plain.Process.WaitForExit(120000)) { throw 'the second W1 child did not exit' }
+        if (-not $w1Plain.Process.WaitForExit(120000)) { throw 'the second capture-filter child did not exit' }
         $w1Wait = [Diagnostics.Stopwatch]::StartNew()
         while (-not $w1Plain.OutputCompleted -and $w1Wait.ElapsedMilliseconds -lt 20000) { Start-Sleep -Milliseconds 50 }
         $w1PlainOutput = [string]$w1Plain.Snapshot()
-        Check ([int]$w1Plain.SecretLinesDropped -eq 2 -and $w1PlainOutput -cnotmatch '(?i)api_key' -and $w1PlainOutput.IndexOf($markerTail, [StringComparison]::Ordinal) -lt 0 -and $w1PlainOutput.Contains('verbose header dump')) 'W1: a child that was given no key still loses every api_keys line (and the tail with it); its other lines are kept'
+        Check ([int]$w1Plain.SecretLinesDropped -eq 2 -and $w1PlainOutput -cnotmatch '(?i)api_key' -and $w1PlainOutput.IndexOf($markerTail, [StringComparison]::Ordinal) -lt 0 -and $w1PlainOutput.Contains('verbose header dump')) 'capture filter: a child that was given no key still loses every api_keys line (and the tail with it); its other lines are kept'
     }
     finally { $w1Plain.Dispose() }
     $hostSourceText = [IO.File]::ReadAllText((Join-Path $root 'src/ProcessHost.cs'))
     $runtimeSourceText = [IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.Runtime.ps1'))
-    Check ($hostSourceText -cnotmatch 'EnvironmentVariables' -and $runtimeSourceText.IndexOf('$hostProcess.DropLinesContaining((Get-FastLlmApiKeyText -ApiKeyHolder $ApiKeyHolder))') -gt 0 -and $runtimeSourceText.IndexOf('$hostProcess.DropLinesContaining(') -lt $runtimeSourceText.IndexOf('try { $hostProcess.Start($info) }')) 'W1: the process host never touches a child''s environment; the supervised start hands it the key to look for, before the child starts'
+    Check ($hostSourceText -cnotmatch 'EnvironmentVariables' -and $runtimeSourceText.IndexOf('$hostProcess.DropLinesContaining((Get-FastLlmApiKeyText -ApiKeyHolder $ApiKeyHolder))') -gt 0 -and $runtimeSourceText.IndexOf('$hostProcess.DropLinesContaining(') -lt $runtimeSourceText.IndexOf('try { $hostProcess.Start($info) }')) 'capture filter: the process host never touches a child''s environment; the supervised start hands it the key to look for, before the child starts'
 
-    # ================= W2: the scrub =================
-    # The scrub takes its text inside a [ref] (M2): what it is given has not been scrubbed yet, so it is never a plain parameter value.
+    # ================= The scrub =================
+    # The scrub takes its text inside a [ref]: what it is given has not been scrubbed yet, so it is never a plain parameter value.
     function Scrub([string]$Text, $Holder = $null, [switch]$Structured) { return [string](InModule { param($T, $H, $S) ConvertTo-FastLlmKeyFreeText -Text ([ref]$T) -ApiKeyHolder $H -Structured:$S } @($Text, $Holder, [bool]$Structured)) }
-    Check ((Scrub "start failed: bearer $marker was refused") -ceq 'start failed: bearer <api-key> was refused') 'W2: a well-formed key inside a message is replaced by <api-key>'
-    Check ((Scrub "a $marker b $rotated c") -ceq 'a <api-key> b <api-key> c') 'W2: every key in a text is replaced, also one FastLLM no longer holds'
-    Check ((Scrub "srv main: api_keys: ****$markerTail`nnext line") -ceq "srv main: api_keys: <removed>`nnext line") 'W2: whatever follows an api_keys label is removed to the end of its line only'
-    Check ((Scrub "seen ****$markerTail in a dump" $markerHolder) -ceq 'seen <api-key> in a dump') 'W2: with the run key, its masked tail is removed too'
-    Check ((Scrub 'Server exited before readiness.') -ceq 'Server exited before readiness.' -and (Scrub '') -ceq '' -and (Scrub $null) -ceq '') 'W2: a text without a key is unchanged; an empty or missing text is empty'
+    Check ((Scrub "start failed: bearer $marker was refused") -ceq 'start failed: bearer <api-key> was refused') 'scrub: a well-formed key inside a message is replaced by <api-key>'
+    Check ((Scrub "a $marker b $rotated c") -ceq 'a <api-key> b <api-key> c') 'scrub: every key in a text is replaced, also one FastLLM no longer holds'
+    Check ((Scrub "srv main: api_keys: ****$markerTail`nnext line") -ceq "srv main: api_keys: <removed>`nnext line") 'scrub: whatever follows an api_keys label is removed to the end of its line only'
+    Check ((Scrub "seen ****$markerTail in a dump" $markerHolder) -ceq 'seen <api-key> in a dump') 'scrub: with the run key, its masked tail is removed too'
+    Check ((Scrub 'Server exited before readiness.') -ceq 'Server exited before readiness.' -and (Scrub '') -ceq '' -and (Scrub $null) -ceq '') 'scrub: a text without a key is unchanged; an empty or missing text is empty'
     $folderLike = 'C:\models\fl-' + ('a' * 60) + '\x.gguf'
-    Check ((Scrub $folderLike) -ceq $folderLike) 'W2: a longer run of the same characters (a folder name) is not mistaken for a key'
+    Check ((Scrub $folderLike) -ceq $folderLike) 'scrub: a longer run of the same characters (a folder name) is not mistaken for a key'
     $jsonLine = '{"a":"' + $marker + '","api_keys_note":"kept","n":1}'
     $jsonScrubbed = Scrub $jsonLine -Structured
-    Check ($jsonScrubbed -ceq '{"a":"<api-key>","api_keys_note":"kept","n":1}' -and $null -ne (ConvertFrom-Json $jsonScrubbed)) 'W2: the structured form replaces only the key, so a JSON document keeps its shape'
-    Check ((Get-FailureCode { InModule { param($T) ConvertTo-FastLlmKeyFreeText -Text ([ref]$T) -ApiKeyHolder 'not a holder' } @("x $marker y") }) -ceq 'none' -and (Scrub "x $marker y" 'not a holder') -ceq 'x <api-key> y') 'W2: the scrub never throws, also when the holder is not usable'
+    Check ($jsonScrubbed -ceq '{"a":"<api-key>","api_keys_note":"kept","n":1}' -and $null -ne (ConvertFrom-Json $jsonScrubbed)) 'scrub: the structured form replaces only the key, so a JSON document keeps its shape'
+    Check ((Get-FailureCode { InModule { param($T) ConvertTo-FastLlmKeyFreeText -Text ([ref]$T) -ApiKeyHolder 'not a holder' } @("x $marker y") }) -ceq 'none' -and (Scrub "x $marker y" 'not a holder') -ceq 'x <api-key> y') 'scrub: the scrub never throws, also when the holder is not usable'
     $scrubInput = "kept as it was: $marker"
     $scrubOutput = [string](InModule { param($R) ConvertTo-FastLlmKeyFreeText -Text $R } @(, ([ref]$scrubInput)))
-    Check ($scrubOutput -ceq 'kept as it was: <api-key>' -and $scrubInput -ceq "kept as it was: $marker") 'W2: the scrub returns the scrubbed text and leaves the referenced variable as it was'
+    Check ($scrubOutput -ceq 'kept as it was: <api-key>' -and $scrubInput -ceq "kept as it was: $marker") 'scrub: the scrub returns the scrubbed text and leaves the referenced variable as it was'
     $notText = 12345
     $nothingToScrub = $null
-    Check ([string](InModule { param($R) ConvertTo-FastLlmKeyFreeText -Text $R } @(, ([ref]$notText))) -ceq '<text removed: it could not be checked for the API key>' -and [string](InModule { param($R) ConvertTo-FastLlmKeyFreeText -Text $R -Structured } @(, ([ref]$notText))) -ceq '{}' -and [string](InModule { param($R) ConvertTo-FastLlmKeyFreeText -Text $R } @(, ([ref]$nothingToScrub))) -ceq '') 'W2: a reference to something that is not text is replaced whole, and a reference to nothing is empty'
-    Check ((Get-Failure { InModule { param($T) ConvertTo-FastLlmKeyFreeText -Text $T } @("plain $marker") }) -ne $null -and (Test-NoLeak (Get-FailureText (Get-Failure { InModule { param($T) ConvertTo-FastLlmKeyFreeText -Text $T } @("plain $marker") })))) 'W2: a plain string is not accepted as the text (it would be logged), and the refusal does not echo it'
+    Check ([string](InModule { param($R) ConvertTo-FastLlmKeyFreeText -Text $R } @(, ([ref]$notText))) -ceq '<text removed: it could not be checked for the API key>' -and [string](InModule { param($R) ConvertTo-FastLlmKeyFreeText -Text $R -Structured } @(, ([ref]$notText))) -ceq '{}' -and [string](InModule { param($R) ConvertTo-FastLlmKeyFreeText -Text $R } @(, ([ref]$nothingToScrub))) -ceq '') 'scrub: a reference to something that is not text is replaced whole, and a reference to nothing is empty'
+    Check ((Get-Failure { InModule { param($T) ConvertTo-FastLlmKeyFreeText -Text $T } @("plain $marker") }) -ne $null -and (Test-NoLeak (Get-FailureText (Get-Failure { InModule { param($T) ConvertTo-FastLlmKeyFreeText -Text $T } @("plain $marker") })))) 'scrub: a plain string is not accepted as the text (it would be logged), and the refusal does not echo it'
 
     # Where failures and state are recorded: status.json, any other state document, and the run log.
     $w2Root = New-Dir 'w2'
@@ -195,20 +195,20 @@ try {
     Write-FastLlmState -InstallRoot $w2Root -State $w2State
     Write-FastLlmState -InstallRoot $w2Root -State $w2State -FileName 'selftest.json'
     $w2Status = [IO.File]::ReadAllText((Join-Path $w2Root 'state/status.json'))
-    Check ((Test-NoLeak $w2Status) -and (Test-NoLeak ([IO.File]::ReadAllText((Join-Path $w2Root 'state/selftest.json'))))) 'W2: a state document never reaches disk with a key in it (status.json and selftest.json)'
+    Check ((Test-NoLeak $w2Status) -and (Test-NoLeak ([IO.File]::ReadAllText((Join-Path $w2Root 'state/selftest.json'))))) 'scrub: a state document never reaches disk with a key in it (status.json and selftest.json)'
     $w2Parsed = ConvertFrom-Json $w2Status
-    Check ($w2Parsed.note -ceq 'the key was <api-key>' -and $w2Parsed.nested.deep.text -ceq '<api-key>' -and $w2Parsed.nested.list[1] -ceq 'b' -and $w2Parsed.phase -ceq 'failed') 'W2: the scrubbed status document is still valid JSON with every other value intact'
+    Check ($w2Parsed.note -ceq 'the key was <api-key>' -and $w2Parsed.nested.deep.text -ceq '<api-key>' -and $w2Parsed.nested.list[1] -ceq 'b' -and $w2Parsed.phase -ceq 'failed') 'scrub: the scrubbed status document is still valid JSON with every other value intact'
     $w2Run = '0123456789abcdef0123456789abcdef'
     [void](Write-FastLlmRunLogEvent -InstallRoot $w2Root -RunId $w2Run -Event 'end' -Fields @{ phase = 'failed'; failedAtPhase = 'loading'; failureCode = 'x'; failureMessage = ('p' * 170) + " $marker tail text"; exitCode = 1 })
     [void](Write-FastLlmRunLogEvent -InstallRoot $w2Root -RunId $w2Run -Event 'phase' -Fields @{ phase = "srv api_keys: ****$markerTail"; failureCode = $marker })
     $w2LogFile = @(Get-ChildItem -LiteralPath (Join-Path $w2Root 'state/logs') -Filter 'run-*.jsonl')[0]
     $w2Log = [IO.File]::ReadAllText($w2LogFile.FullName)
-    Check (Test-NoLeak $w2Log) 'W2: a run-log value is scrubbed before it is cut to length, so no part of a key survives the 200-character cap'
+    Check (Test-NoLeak $w2Log) 'scrub: a run-log value is scrubbed before it is cut to length, so no part of a key survives the 200-character cap'
     $w2Lines = @([IO.File]::ReadAllLines($w2LogFile.FullName) | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
-    Check ([string]$w2Lines[0].failureMessage -cmatch '<api-key>' -and [string]$w2Lines[1].failureCode -ceq '<api-key>' -and [string]$w2Lines[1].phase -ceq 'srv api_keys: <removed>') 'W2: the run log keeps the scrubbed text'
-    Check (@(Find-LeakFiles @($w2Root)).Count -eq 0) 'W2: no key or tail in any file the state and run-log writers produced'
+    Check ([string]$w2Lines[0].failureMessage -cmatch '<api-key>' -and [string]$w2Lines[1].failureCode -ceq '<api-key>' -and [string]$w2Lines[1].phase -ceq 'srv api_keys: <removed>') 'scrub: the run log keeps the scrubbed text'
+    Check (@(Find-LeakFiles @($w2Root)).Count -eq 0) 'scrub: no key or tail in any file the state and run-log writers produced'
 
-    # ================= W4: the listener check =================
+    # ================= The listener check =================
     Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -263,8 +263,8 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
         function Send-Keyed($Identity) { InModule { param($B, $K, $I) Invoke-FastLlmHttp -BaseUrl $B -Path '/props' -TimeoutMs 5000 -ApiKeyHolder $K -ApiKeyServer $I } @($base, $markerHolder, $Identity) }
         $okReply = Send-Keyed $own
         $seen = @($recorder.Snapshot())
-        Check ($okReply.Status -eq 200 -and $seen.Count -eq 1 -and $seen[0] -cmatch ('(?im)^authorization: Bearer ' + [regex]::Escape($marker) + '\r?$')) 'W4: the key is sent when the recorded server process is the one listener on the port'
-        Check ((Send-Keyed @{ pid = $own.pid; startUtcTicks = $own.startUtcTicks }).Status -eq 200 -and $recorder.Connections -eq 2) 'W4: the recorded identity may be a hashtable or an object (as read from status.json)'
+        Check ($okReply.Status -eq 200 -and $seen.Count -eq 1 -and $seen[0] -cmatch ('(?im)^authorization: Bearer ' + [regex]::Escape($marker) + '\r?$')) 'listener check: the key is sent when the recorded server process is the one listener on the port'
+        Check ((Send-Keyed @{ pid = $own.pid; startUtcTicks = $own.startUtcTicks }).Status -eq 200 -and $recorder.Connections -eq 2) 'listener check: the recorded identity may be a hashtable or an object (as read from status.json)'
         $before = $recorder.Connections
         # A foreign listener: the port is owned by this test process, but the run recorded another (live) process as its server.
         $sleeper = New-Object Diagnostics.Process
@@ -282,7 +282,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
         }
         foreach ($case in $refusals.Keys) {
             $failure = Get-Failure { Send-Keyed $refusals[$case] }
-            Check ($null -ne $failure -and [string]$failure.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-not-verified' -and (Test-NoLeak (Get-FailureText $failure))) "W4: refused, typed and without key text when $case"
+            Check ($null -ne $failure -and [string]$failure.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-not-verified' -and (Test-NoLeak (Get-FailureText $failure))) "listener check: refused, typed and without key text when $case"
         }
         Set-ListenerOwners { param($Port) return @($PID, 4242) }
         $twoOwners = Get-FailureCode { Send-Keyed $own }
@@ -291,38 +291,38 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
         Set-ListenerOwners { param($Port) throw "listener table failed for $marker" }
         $tableFailure = Get-Failure { Send-Keyed $own }
         Reset-ListenerOwners
-        Check ($twoOwners -ceq 'api-key-listener-not-verified' -and $noOwner -ceq 'api-key-listener-not-verified') 'W4: a second listener on the port, or none, is refused'
-        Check ([string]$tableFailure.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-not-verified' -and (Test-NoLeak (Get-FailureText $tableFailure))) 'W4: a listener table that cannot be read is refused, and its error text is not forwarded'
-        Check ([string]$tableFailure.Exception.Data['FastLlmReason'] -ceq 'ApiKeyFailed') 'W4: the refusal carries the reason that keeps it out of recovery and the stand-in start'
+        Check ($twoOwners -ceq 'api-key-listener-not-verified' -and $noOwner -ceq 'api-key-listener-not-verified') 'listener check: a second listener on the port, or none, is refused'
+        Check ([string]$tableFailure.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-not-verified' -and (Test-NoLeak (Get-FailureText $tableFailure))) 'listener check: a listener table that cannot be read is refused, and its error text is not forwarded'
+        Check ([string]$tableFailure.Exception.Data['FastLlmReason'] -ceq 'ApiKeyFailed') 'listener check: the refusal carries the reason that keeps it out of recovery and the stand-in start'
         $deadPort = Get-FreePort
-        Check ((Get-FailureCode { InModule { param($B, $K, $I) Invoke-FastLlmHttp -BaseUrl $B -Path '/props' -TimeoutMs 500 -ApiKeyHolder $K -ApiKeyServer $I } @("http://127.0.0.1:$deadPort", $markerHolder, $own) }) -ceq 'api-key-listener-not-verified') 'W4: a port nothing listens on is refused before any connection is tried'
+        Check ((Get-FailureCode { InModule { param($B, $K, $I) Invoke-FastLlmHttp -BaseUrl $B -Path '/props' -TimeoutMs 500 -ApiKeyHolder $K -ApiKeyServer $I } @("http://127.0.0.1:$deadPort", $markerHolder, $own) }) -ceq 'api-key-listener-not-verified') 'listener check: a port nothing listens on is refused before any connection is tried'
         Start-Sleep -Milliseconds 200
-        Check ($recorder.Connections -eq $before -and @($recorder.Snapshot()).Count -eq $before) 'W4: no refused request opened a connection, so the key never left the process'
+        Check ($recorder.Connections -eq $before -and @($recorder.Snapshot()).Count -eq $before) 'listener check: no refused request opened a connection, so the key never left the process'
         $script:ownerReads = 0
         Set-ListenerOwners { param($Port) $script:ownerReads++; return @($PID) }
         $plain = InModule { param($B) Invoke-FastLlmHttp -BaseUrl $B -Path '/health' -TimeoutMs 5000 } @($base)
         Reset-ListenerOwners
-        Check ($plain.Status -eq 200 -and $script:ownerReads -eq 0 -and @($recorder.Snapshot())[-1] -cnotmatch '(?im)^authorization:') 'W4: a request without a key is sent as before: no listener check and no Authorization header'
+        Check ($plain.Status -eq 200 -and $script:ownerReads -eq 0 -and @($recorder.Snapshot())[-1] -cnotmatch '(?im)^authorization:') 'listener check: a request without a key is sent as before: no listener check and no Authorization header'
 
-        # ---- L1: the check and the request are two steps, so the same check runs again once the request is over ----
+        # ---- The check and the request are two steps, so the same check runs again once the request is over ----
         $script:ownerCalls = 0
         Set-ListenerOwners { param($Port) $script:ownerCalls++; return @($PID) }
         $twice = Send-Keyed $own
-        Check ($twice.Status -eq 200 -and $script:ownerCalls -eq 2) 'L1: a keyed request checks the listener twice: before it is sent and again after the answer'
+        Check ($twice.Status -eq 200 -and $script:ownerCalls -eq 2) 're-check: a keyed request checks the listener twice: before it is sent and again after the answer'
         # The right owner before the request, another one after it: the key may have gone to that other program.
         $connectionsBefore = $recorder.Connections
         $script:ownerCalls = 0
         Set-ListenerOwners { param($Port) $script:ownerCalls++; if ($script:ownerCalls -eq 1) { return @($PID) }; return @(4242) }
         $changed = Get-Failure { Send-Keyed $own }
-        Check ($null -ne $changed -and [string]$changed.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-changed' -and [string]$changed.Exception.Data['FastLlmReason'] -ceq 'ApiKeyFailed' -and $script:ownerCalls -eq 2 -and $recorder.Connections -eq ($connectionsBefore + 1)) 'L1: the right owner before the request and another one after it is the typed failure api-key-listener-changed (never retried)'
-        Check ([string]$changed.Exception.Message -cmatch 'Another program may have received the key' -and [string]$changed.Exception.Message -cmatch 'Create a new key' -and [string]$changed.Exception.Message -cmatch 'settings -ApiKey rotate' -and (Test-NoLeak (Get-FailureText $changed))) 'L1: the failure says another program may have received the key and to create a new key, without any key text'
+        Check ($null -ne $changed -and [string]$changed.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-changed' -and [string]$changed.Exception.Data['FastLlmReason'] -ceq 'ApiKeyFailed' -and $script:ownerCalls -eq 2 -and $recorder.Connections -eq ($connectionsBefore + 1)) 're-check: the right owner before the request and another one after it is the typed failure api-key-listener-changed (never retried)'
+        Check ([string]$changed.Exception.Message -cmatch 'Another program may have received the key' -and [string]$changed.Exception.Message -cmatch 'Create a new key' -and [string]$changed.Exception.Message -cmatch 'settings -ApiKey rotate' -and (Test-NoLeak (Get-FailureText $changed))) 're-check: the failure says another program may have received the key and to create a new key, without any key text'
         # Answered, and afterwards nothing listens or a second listener is there: whoever answered cannot be confirmed. Those answers are
         # definite, so the table is read once after the request.
         foreach ($after in @(@{ label = 'nothing listens'; owners = { @() } }, @{ label = 'a second listener is there'; owners = { @($PID, 4242) } })) {
             $script:ownerCalls = 0; $script:ownersAfter = $after.owners
             Set-ListenerOwners { param($Port) $script:ownerCalls++; if ($script:ownerCalls -eq 1) { return @($PID) }; return @(& $script:ownersAfter) }
             $afterFailure = Get-Failure { Send-Keyed $own }
-            Check ($null -ne $afterFailure -and [string]$afterFailure.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-changed' -and $script:ownerCalls -eq 2 -and (Test-NoLeak (Get-FailureText $afterFailure))) "L1: an answered request after which $($after.label) is api-key-listener-changed (one read after the request)"
+            Check ($null -ne $afterFailure -and [string]$afterFailure.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-changed' -and $script:ownerCalls -eq 2 -and (Test-NoLeak (Get-FailureText $afterFailure))) "re-check: an answered request after which $($after.label) is api-key-listener-changed (one read after the request)"
         }
         # A listener table that cannot be read is not a definite answer: it is read again, up to twice. One failed read (or two) followed by
         # the right owner raises no alarm; a table that still cannot be read after that does.
@@ -330,16 +330,16 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
             $script:ownerCalls = 0; $script:ownerFailures = $transient
             Set-ListenerOwners { param($Port) $script:ownerCalls++; if ($script:ownerCalls -ge 2 -and $script:ownerCalls -le (1 + $script:ownerFailures)) { throw "table failed for $marker" }; return @($PID) }
             $recovered = Get-Failure { $script:recoveredReply = Send-Keyed $own }
-            Check ($null -eq $recovered -and $script:recoveredReply.Status -eq 200 -and $script:ownerCalls -eq (2 + $transient)) "L1: $transient failed read(s) of the listener table after an answered request, then the right owner: no alarm, the answer is returned ($($script:ownerCalls) reads)"
+            Check ($null -eq $recovered -and $script:recoveredReply.Status -eq 200 -and $script:ownerCalls -eq (2 + $transient)) "re-check: $transient failed read(s) of the listener table after an answered request, then the right owner: no alarm, the answer is returned ($($script:ownerCalls) reads)"
         }
         $script:ownerCalls = 0
         Set-ListenerOwners { param($Port) $script:ownerCalls++; if ($script:ownerCalls -eq 1) { return @($PID) }; throw "table failed for $marker" }
         $unreadableAfter = Get-Failure { Send-Keyed $own }
-        Check ($null -ne $unreadableAfter -and [string]$unreadableAfter.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-changed' -and $script:ownerCalls -eq 4 -and (Test-NoLeak (Get-FailureText $unreadableAfter))) "L1: an answered request after which the listener table cannot be read, three times in a row, is api-key-listener-changed ($($script:ownerCalls) reads)"
+        Check ($null -ne $unreadableAfter -and [string]$unreadableAfter.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-changed' -and $script:ownerCalls -eq 4 -and (Test-NoLeak (Get-FailureText $unreadableAfter))) "re-check: an answered request after which the listener table cannot be read, three times in a row, is api-key-listener-changed ($($script:ownerCalls) reads)"
         $script:ownerCalls = 0
         Set-ListenerOwners { param($Port) $script:ownerCalls++; if ($script:ownerCalls -eq 1) { return @($PID) }; if ($script:ownerCalls -eq 2) { throw 'table failed' }; return @(4242) }
         $otherAfterRetry = Get-Failure { Send-Keyed $own }
-        Check ($null -ne $otherAfterRetry -and [string]$otherAfterRetry.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-changed' -and $script:ownerCalls -eq 3) 'L1: a failed read followed by another owner is api-key-listener-changed (the retry does not hide a real change)'
+        Check ($null -ne $otherAfterRetry -and [string]$otherAfterRetry.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-changed' -and $script:ownerCalls -eq 3) 're-check: a failed read followed by another owner is api-key-listener-changed (the retry does not hide a real change)'
         # A request that got no answer. With nothing listening afterwards the key went to nobody (the server itself ended): the request's own
         # failure stands. With another program on the port afterwards it is the same failure as above.
         $silentPort = Get-FreePort
@@ -347,13 +347,13 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
         $script:ownerCalls = 0
         Set-ListenerOwners { param($Port) $script:ownerCalls++; if ($script:ownerCalls -eq 1) { return @($PID) }; return @() }
         $unanswered = Get-Failure { InModule { param($B, $K, $I) Invoke-FastLlmHttp -BaseUrl $B -Path '/props' -TimeoutMs 2000 -ApiKeyHolder $K -ApiKeyServer $I } @($silentBase, $markerHolder, $own) }
-        Check ($null -ne $unanswered -and -not $unanswered.Exception.Data['FastLlmFailureCode'] -and $script:ownerCalls -eq 2) 'L1: a request that got no answer, with nothing listening afterwards, fails as the request failed (no key alarm)'
+        Check ($null -ne $unanswered -and -not $unanswered.Exception.Data['FastLlmFailureCode'] -and $script:ownerCalls -eq 2) 're-check: a request that got no answer, with nothing listening afterwards, fails as the request failed (no key alarm)'
         $script:ownerCalls = 0
         Set-ListenerOwners { param($Port) $script:ownerCalls++; if ($script:ownerCalls -eq 1) { return @($PID) }; return @(4242) }
         $unansweredTaken = Get-Failure { InModule { param($B, $K, $I) Invoke-FastLlmHttp -BaseUrl $B -Path '/props' -TimeoutMs 2000 -ApiKeyHolder $K -ApiKeyServer $I } @($silentBase, $markerHolder, $own) }
         Reset-ListenerOwners
-        Check ($null -ne $unansweredTaken -and [string]$unansweredTaken.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-changed') 'L1: a request that got no answer, with another program on the port afterwards, is api-key-listener-changed'
-        Check ((InModule { param($B, $I) Get-FastLlmApiKeyListenerVerdict -BaseUrl $B -ServerIdentity $I } @($base, $own)) -ceq 'verified' -and (InModule { param($B, $I) Get-FastLlmApiKeyListenerVerdict -BaseUrl $B -ServerIdentity $I } @($silentBase, $own)) -ceq 'none' -and (InModule { param($B, $I) Get-FastLlmApiKeyListenerVerdict -BaseUrl $B -ServerIdentity $I } @($base, $other)) -ceq 'other' -and (InModule { param($B) Get-FastLlmApiKeyListenerVerdict -BaseUrl $B -ServerIdentity $null } @($base)) -ceq 'unknown' -and (InModule { param($I) Get-FastLlmApiKeyListenerVerdict -BaseUrl 'http://example.invalid:8080' -ServerIdentity $I } @($own)) -ceq 'unknown') 'L1: the listener verdict tells the recorded server, nothing, another owner and "cannot be checked" apart, and never throws'
+        Check ($null -ne $unansweredTaken -and [string]$unansweredTaken.Exception.Data['FastLlmFailureCode'] -ceq 'api-key-listener-changed') 're-check: a request that got no answer, with another program on the port afterwards, is api-key-listener-changed'
+        Check ((InModule { param($B, $I) Get-FastLlmApiKeyListenerVerdict -BaseUrl $B -ServerIdentity $I } @($base, $own)) -ceq 'verified' -and (InModule { param($B, $I) Get-FastLlmApiKeyListenerVerdict -BaseUrl $B -ServerIdentity $I } @($silentBase, $own)) -ceq 'none' -and (InModule { param($B, $I) Get-FastLlmApiKeyListenerVerdict -BaseUrl $B -ServerIdentity $I } @($base, $other)) -ceq 'other' -and (InModule { param($B) Get-FastLlmApiKeyListenerVerdict -BaseUrl $B -ServerIdentity $null } @($base)) -ceq 'unknown' -and (InModule { param($I) Get-FastLlmApiKeyListenerVerdict -BaseUrl 'http://example.invalid:8080' -ServerIdentity $I } @($own)) -ceq 'unknown') 're-check: the listener verdict tells the recorded server, nothing, another owner and "cannot be checked" apart, and never throws'
     }
     finally {
         $recorder.Dispose()
@@ -520,11 +520,11 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     Check ([string]$run.status.apiKey -ceq 'on' -and [string]$run.status.apiKeyId -ceq $markerId -and $markerId -cmatch '\A[0-9a-f]{8}\z') 'status: apiKey is on with the key id (first 8 hex of the id function), only after the proof'
     Check ([string]$run.status.selfTest.status -ceq 'pass' -and $null -ne $run.status.throughputCanary -and [string]$run.status.throughputCanary.status -cne 'failed') 'own requests: the self-test passed and the throughput canary measured, both through the key'
     Check (@($run.console | Where-Object { $_ -clike "API key: on (key id $markerId)*" }).Count -eq 1) 'start: the console says the key is on, once, with the key id and never the key'
-    # W1 inside a start. This mock prints one labelled line (api_keys: ****tail) and, for every request that carried the key, one line with
+    # The capture filter inside a start. This mock prints one labelled line (api_keys: ****tail) and, for every request that carried the key, one line with
     # the whole Authorization header and no api_key label. Those are dropped only if the supervisor told the process host which key to
     # look for, and kept telling it: the count in the status must be well above the one labelled line.
     $keyedRequests = @(Get-AuthPaths $run 'ok').Count
-    Check ($run.status.PSObject.Properties['apiKeyOutputLinesDropped'] -and [int]$run.status.apiKeyOutputLinesDropped -ge 3 -and $keyedRequests -ge 3) "W1 in a start: the server's lines that held the key itself (one per keyed request, no api_key label) were dropped and counted (dropped: $([int]$run.status.apiKeyOutputLinesDropped); keyed requests in the whole run: $keyedRequests)"
+    Check ($run.status.PSObject.Properties['apiKeyOutputLinesDropped'] -and [int]$run.status.apiKeyOutputLinesDropped -ge 3 -and $keyedRequests -ge 3) "capture filter in a start: the server's lines that held the key itself (one per keyed request, no api_key label) were dropped and counted (dropped: $([int]$run.status.apiKeyOutputLinesDropped); keyed requests in the whole run: $keyedRequests)"
     $events = @(Get-RunLogLines $run.install)
     Check (@($events | Where-Object { [string]$_.event -ceq 'idle-metrics-unauthorized' -or [string]$_.event -ceq 'idle-check-failed' }).Count -eq 0 -and @(Get-AuthPaths $run 'ok' | Where-Object { $_ -ceq '/metrics' }).Count -ge 2) 'idle read: with the key the /metrics reads succeed (no failed or unauthorized read is logged)'
     $leaks = @(Get-RunLeaks $run -Bundle)
@@ -548,11 +548,11 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     Check ($leaks.Count -eq 0) "marker sweep (rotation): neither the old nor the new key, nor a tail, in any file, console line or failure ($($leaks -join '; '))"
     Check (@(Get-ChildItem -LiteralPath $runStore -Force -File | Where-Object { $_.Name -like 'api-key*' }).Count -eq 1) 'rotation: one store file remains (no temporary copy of either key)'
 
-    # ---- the stand-in start (W3 at the supervisor): the same key, and the proof again ----
+    # ---- the stand-in start (at the supervisor): the same key, and the proof again ----
     $standIn = Invoke-KeyRun -Name 'stand-in' -Mode 'marker-selftest-ok' -Holder $rotatedHolder -SelfTest -StandIn
-    Check ($null -eq $standIn.failure -and $standIn.exit -eq 0 -and [string]$standIn.status.fallback.fromRecipe -ceq 'hip-recipe') "W3: a stand-in (fallback) plan starts with the key$(if ($standIn.failure) { ': ' + [string]$standIn.failure.Exception.Message })"
+    Check ($null -eq $standIn.failure -and $standIn.exit -eq 0 -and [string]$standIn.status.fallback.fromRecipe -ceq 'hip-recipe') "stand-in key: a stand-in (fallback) plan starts with the key$(if ($standIn.failure) { ': ' + [string]$standIn.failure.Exception.Message })"
     $standInWithout = @(Get-AuthPaths $standIn 'none' | Where-Object { $_ -cne '/health' })
-    Check ($standIn.auth[0] -ceq 'env key-present' -and $standInWithout.Count -eq 1 -and $standInWithout[0] -ceq '/props' -and [string]$standIn.status.apiKey -ceq 'on' -and [string]$standIn.status.apiKeyId -ceq $rotatedId) 'W3: the stand-in server got the key in its environment and the 401/200 proof ran again before its status said the key is on'
+    Check ($standIn.auth[0] -ceq 'env key-present' -and $standInWithout.Count -eq 1 -and $standInWithout[0] -ceq '/props' -and [string]$standIn.status.apiKey -ceq 'on' -and [string]$standIn.status.apiKeyId -ceq $rotatedId) 'stand-in key: the stand-in server got the key in its environment and the 401/200 proof ran again before its status said the key is on'
     $leaks = @(Get-RunLeaks $standIn -Bundle)
     Check ($leaks.Count -eq 0) "marker sweep (fallback): no key or tail anywhere after a stand-in start ($($leaks -join '; '))"
 
@@ -590,22 +590,22 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
         $leaky = Invoke-KeyRun -Name 'leaky-failure' -Mode 'marker-selftest-ok' -Holder $markerHolder
     }
     finally { InModule { param($C) Set-Item -Path 'Function:script:Test-FastLlmApiCanary' -Value $C; $script:FlWiringLeakText = $null } @($savedCanary) }
-    Check ($null -ne $leaky.failure -and [string]$leaky.failure.Exception.Message -ceq 'check failed while sending Bearer <api-key> (server said api_keys: <removed>' -and [string]$leaky.failure.Exception.Data['FastLlmReason'] -ceq 'RuntimeCheckFailed') 'W2: a failure whose text holds the key is passed on with the scrubbed text and the same failure data'
+    Check ($null -ne $leaky.failure -and [string]$leaky.failure.Exception.Message -ceq 'check failed while sending Bearer <api-key> (server said api_keys: <removed>' -and [string]$leaky.failure.Exception.Data['FastLlmReason'] -ceq 'RuntimeCheckFailed') 'scrub: a failure whose text holds the key is passed on with the scrubbed text and the same failure data'
     $leaks = @(Get-RunLeaks $leaky -Bundle)
     Check ($leaks.Count -eq 0) "marker sweep (a failure that echoes the key): no key or tail in any file, console line or the failure itself ($($leaks -join '; '))"
 
-    # ---- W4 inside a start: the listener is not this run's server ----
+    # ---- The listener check inside a start: the listener is not this run's server ----
     Set-ListenerOwners { param($Port) return @(4242) }
     try { $foreign = Invoke-KeyRun -Name 'foreign-listener' -Mode 'marker-selftest-ok' -Holder $markerHolder -SelfTest }
     finally { Reset-ListenerOwners }
     $foreignCode = ''
     if ($foreign.failure) { $foreignCode = [string]$foreign.failure.Exception.Data['FastLlmFailureCode'] }
-    Check ($foreignCode -ceq 'api-key-listener-not-verified' -and [string]$foreign.status.failureCode -ceq 'api-key-listener-not-verified' -and (Test-PortClosed $foreign.port)) "W4: a start whose port is owned by another process is refused with its own code and stopped (saw: $foreignCode)"
-    Check (@($foreign.auth | Where-Object { $_ -cmatch ' (ok|wrong)$' }).Count -eq 0 -and -not $foreign.status.PSObject.Properties['apiKey']) 'W4: the key was never sent (no request carried a bearer), and the status never says the key is on'
+    Check ($foreignCode -ceq 'api-key-listener-not-verified' -and [string]$foreign.status.failureCode -ceq 'api-key-listener-not-verified' -and (Test-PortClosed $foreign.port)) "listener check: a start whose port is owned by another process is refused with its own code and stopped (saw: $foreignCode)"
+    Check (@($foreign.auth | Where-Object { $_ -cmatch ' (ok|wrong)$' }).Count -eq 0 -and -not $foreign.status.PSObject.Properties['apiKey']) 'listener check: the key was never sent (no request carried a bearer), and the status never says the key is on'
     $leaks = @(Get-RunLeaks $foreign -Bundle)
     Check ($leaks.Count -eq 0) "marker sweep (listener not verified): no key or tail anywhere ($($leaks -join '; '))"
 
-    # ---- L1 inside a start: the listener is this run's server before a keyed request and something else right after it ----
+    # ---- The re-check inside a start: the listener is this run's server before a keyed request and something else right after it ----
     # The real owners of the port, for a seam that changes its answer part of the way through a run.
     function Get-RealListenerOwners([int]$Port) {
         if (-not $isWindowsHost) { return @(Get-TestListenerOwners $Port) }
@@ -619,8 +619,8 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     finally { Reset-ListenerOwners }
     $exposedEarlyCode = ''
     if ($exposedEarly.failure) { $exposedEarlyCode = [string]$exposedEarly.failure.Exception.Data['FastLlmFailureCode'] }
-    Check ($exposedEarlyCode -ceq 'api-key-listener-changed' -and [string]$exposedEarly.status.failureCode -ceq 'api-key-listener-changed' -and [string]$exposedEarly.status.phase -ceq 'failed' -and (Test-PortClosed $exposedEarly.port)) "L1 in a start: a listener that changed right after the proof's keyed request stops the start with api-key-listener-changed, and the server is stopped (saw: $exposedEarlyCode)"
-    Check ([string]$exposedEarly.failure.Exception.Message -cmatch 'Create a new key' -and [string]$exposedEarly.failure.Exception.Data['FastLlmReason'] -ceq 'ApiKeyFailed' -and -not $exposedEarly.status.PSObject.Properties['apiKey'] -and @(Get-AuthPaths $exposedEarly 'ok').Count -eq 1) 'L1 in a start: the failure says to create a new key, is never retried, the status never says the key is on, and no further request carried the key'
+    Check ($exposedEarlyCode -ceq 'api-key-listener-changed' -and [string]$exposedEarly.status.failureCode -ceq 'api-key-listener-changed' -and [string]$exposedEarly.status.phase -ceq 'failed' -and (Test-PortClosed $exposedEarly.port)) "re-check in a start: a listener that changed right after the proof's keyed request stops the start with api-key-listener-changed, and the server is stopped (saw: $exposedEarlyCode)"
+    Check ([string]$exposedEarly.failure.Exception.Message -cmatch 'Create a new key' -and [string]$exposedEarly.failure.Exception.Data['FastLlmReason'] -ceq 'ApiKeyFailed' -and -not $exposedEarly.status.PSObject.Properties['apiKey'] -and @(Get-AuthPaths $exposedEarly 'ok').Count -eq 1) 're-check in a start: the failure says to create a new key, is never retried, the status never says the key is on, and no further request carried the key'
     $leaks = @(Get-RunLeaks $exposedEarly -Bundle)
     Check ($leaks.Count -eq 0) "marker sweep (listener changed during the proof): no key or tail anywhere ($($leaks -join '; '))"
     # During the API check, which turns a failed request into its own failed check: the key failure still decides the outcome.
@@ -630,7 +630,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     finally { Reset-ListenerOwners }
     $exposedCheckCode = ''
     if ($exposedCheck.failure) { $exposedCheckCode = [string]$exposedCheck.failure.Exception.Data['FastLlmFailureCode'] }
-    Check ($exposedCheckCode -ceq 'api-key-listener-changed' -and [string]$exposedCheck.status.failureCode -ceq 'api-key-listener-changed' -and [string]$exposedCheck.failure.Exception.Message -cmatch 'Create a new key' -and [string]$exposedCheck.failure.Exception.Data['FastLlmReason'] -ceq 'ApiKeyFailed' -and (Test-PortClosed $exposedCheck.port)) "L1 in a start: the same during the API check, whatever that check made of its failed request (saw: $exposedCheckCode)"
+    Check ($exposedCheckCode -ceq 'api-key-listener-changed' -and [string]$exposedCheck.status.failureCode -ceq 'api-key-listener-changed' -and [string]$exposedCheck.failure.Exception.Message -cmatch 'Create a new key' -and [string]$exposedCheck.failure.Exception.Data['FastLlmReason'] -ceq 'ApiKeyFailed' -and (Test-PortClosed $exposedCheck.port)) "re-check in a start: the same during the API check, whatever that check made of its failed request (saw: $exposedCheckCode)"
     # While serving: the idle read treats a failed request as a failed read and carries on. This failure is not one of those: the run stops.
     $exposedFlag = Join-Path $temp 'listener-changed-idle.flag'
     $script:l1Flag = $exposedFlag
@@ -646,8 +646,8 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     finally { Reset-ListenerOwners }
     $exposedIdleCode = ''
     if ($exposedIdle.failure) { $exposedIdleCode = [string]$exposedIdle.failure.Exception.Data['FastLlmFailureCode'] }
-    Check ($exposedIdleCode -ceq 'api-key-listener-changed' -and [string]$exposedIdle.status.failureCode -ceq 'api-key-listener-changed' -and [string]$exposedIdle.status.phase -ceq 'failed' -and (Test-PortClosed $exposedIdle.port)) "L1 while serving: a listener that changed right after an idle read stops the run (it is not a failed read): api-key-listener-changed, server stopped (saw: $exposedIdleCode)"
-    Check ([string]$exposedIdle.failure.Exception.Message -cmatch 'Another program may have received the key' -and [string]$exposedIdle.failure.Exception.Message -cmatch 'Create a new key' -and $exposedIdle.failure.Exception.Data['FastLlmAfterReady'] -eq $true -and @(Get-RunLogLines $exposedIdle.install | Where-Object { [string]$_.event -ceq 'idle-stop' }).Count -eq 0) 'L1 while serving: the failure says to create a new key; it is a failure after Ready, never an idle stop'
+    Check ($exposedIdleCode -ceq 'api-key-listener-changed' -and [string]$exposedIdle.status.failureCode -ceq 'api-key-listener-changed' -and [string]$exposedIdle.status.phase -ceq 'failed' -and (Test-PortClosed $exposedIdle.port)) "re-check while serving: a listener that changed right after an idle read stops the run (it is not a failed read): api-key-listener-changed, server stopped (saw: $exposedIdleCode)"
+    Check ([string]$exposedIdle.failure.Exception.Message -cmatch 'Another program may have received the key' -and [string]$exposedIdle.failure.Exception.Message -cmatch 'Create a new key' -and $exposedIdle.failure.Exception.Data['FastLlmAfterReady'] -eq $true -and @(Get-RunLogLines $exposedIdle.install | Where-Object { [string]$_.event -ceq 'idle-stop' }).Count -eq 0) 're-check while serving: the failure says to create a new key; it is a failure after Ready, never an idle stop'
     $leaks = @(Get-RunLeaks $exposedIdle -Bundle)
     Check ($leaks.Count -eq 0) "marker sweep (listener changed while serving): no key or tail anywhere ($($leaks -join '; '))"
 
@@ -735,7 +735,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     Set-Content -LiteralPath (Join-Path $offRoot 'settings.json') -Value '{ "apiKey": "off", "serverPort": 18181 }' -Encoding ASCII
     Check ([string](Get-FastLlmServingSettings -InstallRoot $offRoot).apiKey -ceq 'off' -and -not (Get-FastLlmServingSettings -InstallRoot $offRoot).apiKeyUndetermined) 'flag: the exact stored text off is off'
 
-    # ---- M1: once a key store exists, the flag is never guessed ----
+    # ---- Once a key store exists, the flag is never guessed ----
     function Get-StartVerdict([string]$Root) {
         try { $hostArguments = Get-FastLlmServingHostArguments -InstallRoot $Root }
         catch { return 'refused:' + [string]$_.Exception.Data['FastLlmFailureCode'] }
@@ -1036,7 +1036,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     }
     Check ((Get-FastLlmConnectCopyText -Snippet $card['claude-code']) -ceq $shownCard -and [string](Get-Command Get-FastLlmConnectCopyText).Parameters['Key'].ParameterType.Name -ceq 'PSReference') 'connect: the card copy takes the key inside a [ref] (never as a plain value); without one it copies the placeholder'
 
-    # ---- L3 and the one copy routine: what Copy puts on the clipboard, and what it never touches ----
+    # ---- The one copy routine: what Copy puts on the clipboard, and what it never touches ----
     $clipboardFormats = Get-FastLlmUiKeyClipboardFormats
     Check ((@($clipboardFormats.Keys) -join ',') -ceq 'ExcludeClipboardContentFromMonitorProcessing,CanIncludeInClipboardHistory,CanUploadToCloudClipboard') 'clipboard: a copy that holds the key carries the three formats that keep it out of the clipboard history and the cloud clipboard'
     Check ((@($clipboardFormats['CanIncludeInClipboardHistory']) -join ',') -ceq '0,0,0,0' -and (@($clipboardFormats['CanUploadToCloudClipboard']) -join ',') -ceq '0,0,0,0' -and @($clipboardFormats['ExcludeClipboardContentFromMonitorProcessing']).Count -eq 4 -and @($clipboardFormats.Values | Where-Object { $_ -isnot [byte[]] }).Count -eq 0) 'clipboard: history and cloud upload are both set to 0 (a four-byte value each), and the exclusion format is present'
@@ -1125,7 +1125,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
         $connectionsBefore = $doctorRecorder.Connections
         $doctorForeign = Invoke-FastLlmDoctorApiCheck -InstallRoot $doctorRoot -Status $liveStatus
         Start-Sleep -Milliseconds 200
-        Check ($doctorRecorder.Connections -eq $connectionsBefore -and @($doctorForeign.result.checks | Where-Object { [string]$_.status -ceq 'fail' -and $null -eq $_.httpStatus }).Count -eq 3 -and $doctorForeign.exitCode -eq 1) 'W4: the API check does not send the key when the port belongs to another program than the server the status records'
+        Check ($doctorRecorder.Connections -eq $connectionsBefore -and @($doctorForeign.result.checks | Where-Object { [string]$_.status -ceq 'fail' -and $null -eq $_.httpStatus }).Count -eq 3 -and $doctorForeign.exitCode -eq 1) 'listener check: the API check does not send the key when the port belongs to another program than the server the status records'
     }
     finally {
         $doctorRecorder.Dispose()
@@ -1147,9 +1147,9 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     Check ((Test-FastLlmUiApiKeyFailure -Code 'api-key-unavailable') -and (Test-FastLlmUiApiKeyFailure -Code 'api-key-not-enforced') -and (Test-FastLlmUiApiKeyFailure -Code 'api-key-setting-unreadable') -and -not (Test-FastLlmUiApiKeyFailure -Code 'self-test-failed') -and -not (Test-FastLlmUiApiKeyFailure -Code '') -and -not (Test-FastLlmUiApiKeyFailure -Code 'api-key-UNAVAILABLE')) 'window: an api-key failure code is recognised as typed (shown as its own message, never retried)'
     $offers = @('api-key-unavailable', 'api-key-not-enforced', 'api-key-listener-not-verified', 'api-key-setting-unreadable', 'api-key-invalid', 'api-key-listener-changed', 'api-key-other') | ForEach-Object { (Get-FastLlmUiApiKeyFailure -Code $_) }
     Check ((@($offers | Where-Object { $_.offerNewKey } | ForEach-Object { $_.code }) -join ',') -ceq 'api-key-unavailable,api-key-invalid,api-key-listener-changed' -and @($offers | Where-Object { [string]::IsNullOrWhiteSpace($_.text) }).Count -eq 0) 'window: Create a new key is offered exactly when the stored key cannot be used or may have been seen; every code has a plain text'
-    Check ((Test-FastLlmUiApiKeyFailure -Code 'api-key-listener-changed') -and (Get-FastLlmUiApiKeyFailure -Code 'api-key-listener-changed').text -cmatch 'Another program may have received the key' -and (Get-FastLlmUiApiKeyFailure -Code 'api-key-listener-changed').text -cmatch 'Create a new key') 'window (L1): a run stopped by api-key-listener-changed says another program may have received the key and offers Create a new key'
+    Check ((Test-FastLlmUiApiKeyFailure -Code 'api-key-listener-changed') -and (Get-FastLlmUiApiKeyFailure -Code 'api-key-listener-changed').text -cmatch 'Another program may have received the key' -and (Get-FastLlmUiApiKeyFailure -Code 'api-key-listener-changed').text -cmatch 'Create a new key') 'window: a run stopped by api-key-listener-changed says another program may have received the key and offers Create a new key'
 
-    # ---- L4: the Settings box when the flag cannot be known ----
+    # ---- The Settings box when the flag cannot be known ----
     Check ((Get-FastLlmUiApiKeyBoxState -Settings ([pscustomobject]@{ apiKey = 'off'; apiKeyUndetermined = $true })) -ceq 'indeterminate' -and (Get-FastLlmUiApiKeyBoxState -Settings ([pscustomobject]@{ apiKey = 'on'; apiKeyUndetermined = $true })) -ceq 'indeterminate') 'settings box: when the flag cannot be known the box is neither ticked nor clear'
     Check ((Get-FastLlmUiApiKeyBoxState -Settings ([pscustomobject]@{ apiKey = 'on'; apiKeyUndetermined = $false })) -ceq 'checked' -and (Get-FastLlmUiApiKeyBoxState -Settings ([pscustomobject]@{ apiKey = 'off'; apiKeyUndetermined = $false })) -ceq 'unchecked' -and (Get-FastLlmUiApiKeyBoxState -Settings ([pscustomobject]@{ serverPort = 8080 })) -ceq 'unchecked' -and (Get-FastLlmUiApiKeyBoxState -Settings $null) -ceq 'unchecked') 'settings box: a known flag shows ticked for on and clear for off (also when the settings have no key fields at all)'
     $saveCases = @(
@@ -1187,7 +1187,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     $noteBefore = [pscustomobject]@{ serverPort = 8080; thinking = 'auto'; chatPage = 'off'; idleStopMinutes = 0; apiKey = 'off' }
     Check ((Get-FastLlmUiSettingsSavedNote -RunActive $true -Before $noteBefore -After ([pscustomobject]@{ serverPort = 8080; thinking = 'auto'; chatPage = 'off'; idleStopMinutes = 0; apiKey = 'on' })) -ceq 'The new API key setting applies at the next start.' -and (Get-FastLlmUiSettingsSavedNote -RunActive $true -Before $noteBefore -After ([pscustomobject]@{ serverPort = 8080; thinking = 'auto'; chatPage = 'off'; idleStopMinutes = 0 })) -ceq 'Settings saved.') 'window: a changed API key setting during a run says it applies at the next start'
     $uiSource = [IO.File]::ReadAllText((Join-Path $root 'fast-llm-ui.ps1'))
-    # 5a twins of the window checks (up to the flip): each twin reads only the fluent source and compares it to literals taken from the classic check just above it
+    # Fluent twins of the window checks (up to the flip): each twin reads only the fluent source and compares it to literals taken from the classic check just above it
     # (which is also its unconditional literal == classic check). A twin passes the real file (the control) and fails every mutant, a copy of the source with one
     # plausible regression.
     function Test-FluentTwin([string]$Name, [string]$Source, [scriptblock]$Predicate, [System.Collections.IDictionary]$Mutants) {
@@ -1235,8 +1235,8 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     $clipboardFunction = @($uiTree.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'SetUiClipboardPayload' }, $true))
     $clipboardStatements = @()
     if ($clipboardFunction.Count -eq 1) { $clipboardStatements = @($clipboardFunction[0].Body.EndBlock.Statements | ForEach-Object { [string]$_.Extent.Text }) }
-    Check ($clipboardFunction.Count -eq 1 -and $clipboardStatements.Count -eq 1 -and $clipboardStatements[0] -ceq 'Set-FastLlmUiClipboard -Payload $Payload -NewDataObject {New-Object Windows.Forms.DataObject} -Publish {param($ClipboardData) [Windows.Forms.Clipboard]::SetDataObject($ClipboardData,$true)}' -and (@($clipboardFunction[0].Parameters | ForEach-Object { [string]$_.Extent.Text }) -join ',') -ceq '$Payload') "window (L3): SetUiClipboardPayload is exactly one statement - the tested routine with a Windows.Forms.DataObject and Clipboard.SetDataObject(data, keep after exit) ($($clipboardStatements -join ' | '))"
-    Check ($uiSource -notmatch '(?i)Clipboard\]::SetText\([^)]*(Key|ReadUiApiKey)' -and @([regex]::Matches($uiSource, 'Clipboard\]::SetDataObject\(')).Count -eq 1) 'window (L3): nothing in the window copies the key as plain text, and the one SetDataObject call is the window''s clipboard function'
+    Check ($clipboardFunction.Count -eq 1 -and $clipboardStatements.Count -eq 1 -and $clipboardStatements[0] -ceq 'Set-FastLlmUiClipboard -Payload $Payload -NewDataObject {New-Object Windows.Forms.DataObject} -Publish {param($ClipboardData) [Windows.Forms.Clipboard]::SetDataObject($ClipboardData,$true)}' -and (@($clipboardFunction[0].Parameters | ForEach-Object { [string]$_.Extent.Text }) -join ',') -ceq '$Payload') "window: SetUiClipboardPayload is exactly one statement - the tested routine with a Windows.Forms.DataObject and Clipboard.SetDataObject(data, keep after exit) ($($clipboardStatements -join ' | '))"
+    Check ($uiSource -notmatch '(?i)Clipboard\]::SetText\([^)]*(Key|ReadUiApiKey)' -and @([regex]::Matches($uiSource, 'Clipboard\]::SetDataObject\(')).Count -eq 1) 'window: nothing in the window copies the key as plain text, and the one SetDataObject call is the window''s clipboard function'
     Test-FluentTwin 'the Settings page shows an unknown flag as neither ticked nor clear, and Save is refused before anything is written until the user picks' $twinSettingsText {
         param($t)
         $ask = 'if($keyAction -ceq ''ask''){throw (Get-FastLlmUiApiKeyChoiceText)}'
@@ -1309,7 +1309,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     Check ($hostSource.Contains("if (`$UseApiKey -ceq 'on') { `$request.apiKey = 'on' }") -and $hostSource -cnotmatch 'request\.[A-Za-z]*[Kk]ey\s*=(?!\s*''on'')' -and $hostSource.Contains("[ValidateSet('off','on')][string]`$UseApiKey='off'")) 'background: the request file carries only apiKey on, and only when the key is on'
     Check ($hostSource.Contains("if (`$UseApiKey -ceq 'on') { Assert-FastLlmApiKeyStore -InstallRoot `$install }") -and $hostSource.IndexOf('Assert-FastLlmApiKeyStore -InstallRoot $install') -lt $hostSource.IndexOf('Write-FastLlmBackgroundDocument -Path $requestPath -Value $request -CreateNew')) 'background: a store that cannot be read is refused before the request is written or the host is started'
     Check ($hostSource.Contains("throw 'Background request apiKey is invalid.'") -and $hostSource.Contains("if (`$requestedApiKey -ceq 'on') { `$serverOptions.ApiKey = 'on' }") -and $hostSource -cnotmatch 'Read-FastLlmApiKeyStore|Get-FastLlmApiKeyForDisplay|ApiKeyHolder') 'background: the host reads the flag strictly and passes only the flag on; the store is read inside the start, in the host process'
-    Check ($hostSource.Contains('$failureText = ConvertTo-FastLlmKeyFreeText -Text ([ref] $failureText)') -and $hostSource.IndexOf('$failureText = ConvertTo-FastLlmKeyFreeText -Text ([ref] $failureText)') -lt $hostSource.IndexOf('$record.failureReason = ')) 'W2: the failure text of the background record passes the scrub before it is recorded'
+    Check ($hostSource.Contains('$failureText = ConvertTo-FastLlmKeyFreeText -Text ([ref] $failureText)') -and $hostSource.IndexOf('$failureText = ConvertTo-FastLlmKeyFreeText -Text ([ref] $failureText)') -lt $hostSource.IndexOf('$record.failureReason = ')) 'scrub: the failure text of the background record passes the scrub before it is recorded'
     # The host's reading of the flag. The whole host path with the flag (and the start it hands it to) is exercised in
     # tests/background-host-tests.ps1 (api-key-rides-the-request).
     . (Join-Path $root 'src/FastLlm.BackgroundHost.ps1')
@@ -1319,13 +1319,13 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
         Check ($null -ne $oddFailure -and [string]$oddFailure.Exception.Message -ceq 'Background request apiKey is invalid.') "background: an apiKey value of '$(if ($odd -is [string] -and $odd.Length -gt 8) { 'a long text' } else { [string]$odd })' in a request is refused, never read as off"
     }
     Check ($hostSource.Contains('$requestedApiKey = Get-FastLlmBackgroundRequestApiKey -Request $request') -and $hostSource.IndexOf('$requestedApiKey = Get-FastLlmBackgroundRequestApiKey -Request $request') -lt $hostSource.IndexOf('$operation = Enter-FastLlmOperation -InstallRoot $install')) 'background: the host reads the flag before it takes the lock or starts anything'
-    # W2: a background document (the host record, with its failure text) passes the scrub on its way to disk.
+    # A background document (the host record, with its failure text) passes the scrub on its way to disk.
     $documentRoot = New-Dir 'background-document'
     New-Item -ItemType Directory -Path (Join-Path $documentRoot 'state') -Force | Out-Null
     $documentPath = Join-Path $documentRoot 'state/background-host.json'
     . { . (Join-Path $root 'src/FastLlm.BackgroundHost.ps1'); Write-FastLlmBackgroundDocument -Path $documentPath -Value ([ordered]@{ schemaVersion = 1; kind = 'fastllm-private-background-host'; phase = 'failed'; failureCode = 'x'; failureReason = "the server said $marker" }) }
     $documentText = [IO.File]::ReadAllText($documentPath)
-    Check ((Test-NoLeak $documentText) -and [string](ConvertFrom-Json $documentText).failureReason -ceq 'the server said <api-key>' -and [string](ConvertFrom-Json $documentText).phase -ceq 'failed') 'W2: a background host document never reaches disk with a key in it, and stays valid JSON'
+    Check ((Test-NoLeak $documentText) -and [string](ConvertFrom-Json $documentText).failureReason -ceq 'the server said <api-key>' -and [string](ConvertFrom-Json $documentText).phase -ceq 'failed') 'scrub: a background host document never reaches disk with a key in it, and stays valid JSON'
 
     # ---- the background start checks the key store before it writes a request or launches anything ----
     # The real Start-FastLlmBackgroundHost runs here with its Windows-only checks and its status read replaced, and with a request writer
@@ -1357,7 +1357,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     $offStart = Invoke-BackgroundStartProbe $backgroundLost 'off'
     Check ($offStart.requests.Count -eq 1 -and -not $offStart.requests[0].Contains('apiKey')) 'background start: without the key the store is not consulted, and the request has no apiKey field (the document it always was)'
 
-    # ================= M2: nothing on the key path is handed to PowerShell as a loggable value =================
+    # ================= Nothing on the key path is handed to PowerShell as a loggable value =================
     # PowerShell module logging records every bound parameter value of a module's functions and of cmdlets, and writes an array element
     # by element. So no function may take key material as a [string], [char[]] or [byte[]] parameter, and no cmdlet may be given key text.
     # Static part: every function in FastLlm.ApiKey.ps1, and the call sites in the files that handle key material.
@@ -1398,11 +1398,11 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     )
     $unexpectedParameters = @($keyParameters | Where-Object { $expectedKeyParameters -cnotcontains $_ })
     $missingParameters = @($expectedKeyParameters | Where-Object { $keyParameters -cnotcontains $_ })
-    Check ($keyFunctions.Count -eq 23 -and $unexpectedParameters.Count -eq 0 -and $missingParameters.Count -eq 0) "M2 static: every parameter of every function in FastLlm.ApiKey.ps1 ($($keyFunctions.Count) functions) is the one listed: the key travels in an untyped holder or a [ref] (unexpected: $($unexpectedParameters -join '; '); missing: $($missingParameters -join '; '))"
+    Check ($keyFunctions.Count -eq 23 -and $unexpectedParameters.Count -eq 0 -and $missingParameters.Count -eq 0) "key path static: every parameter of every function in FastLlm.ApiKey.ps1 ($($keyFunctions.Count) functions) is the one listed: the key travels in an untyped holder or a [ref] (unexpected: $($unexpectedParameters -join '; '); missing: $($missingParameters -join '; '))"
     # The text-typed and array-typed parameters that remain: an error code and fixed message, a folder, a URL - and the one [byte[]], which
     # is the PROTECTED store form on a function nothing in the product calls (the start reads the store through a [ref]).
     $loggable = @($keyParameters | Where-Object { $_ -cmatch ' (string|string\[\]|char\[\]|byte\[\]|object\[\]|object|array|char)$' -or $_ -cmatch '\[\]$' })
-    Check (($loggable -join '; ') -ceq 'New-FastLlmApiKeyFailure Code string; New-FastLlmApiKeyFailure Message string; Unprotect-FastLlmApiKey Bytes byte[]; Get-FastLlmApiKeyStorePath InstallRoot string; Write-FastLlmApiKeyStore InstallRoot string; Read-FastLlmApiKeyStore InstallRoot string; Get-FastLlmApiKeyStoreState InstallRoot string; Assert-FastLlmApiKeyStore InstallRoot string; New-FastLlmApiKeyStoreEntry InstallRoot string; Initialize-FastLlmApiKeyStore InstallRoot string; Reset-FastLlmApiKeyStore InstallRoot string; Get-FastLlmApiKeyForDisplay InstallRoot string; Get-FastLlmApiKeyListenerVerdict BaseUrl string; Assert-FastLlmApiKeyListener BaseUrl string; Assert-FastLlmApiKeyListenerAfterSend BaseUrl string') "M2 static: no function in FastLlm.ApiKey.ps1 takes key material as [string], [char[]] or [byte[]]; the text and array parameters are codes, fixed messages, folders and URLs ($($loggable -join '; '))"
+    Check (($loggable -join '; ') -ceq 'New-FastLlmApiKeyFailure Code string; New-FastLlmApiKeyFailure Message string; Unprotect-FastLlmApiKey Bytes byte[]; Get-FastLlmApiKeyStorePath InstallRoot string; Write-FastLlmApiKeyStore InstallRoot string; Read-FastLlmApiKeyStore InstallRoot string; Get-FastLlmApiKeyStoreState InstallRoot string; Assert-FastLlmApiKeyStore InstallRoot string; New-FastLlmApiKeyStoreEntry InstallRoot string; Initialize-FastLlmApiKeyStore InstallRoot string; Reset-FastLlmApiKeyStore InstallRoot string; Get-FastLlmApiKeyForDisplay InstallRoot string; Get-FastLlmApiKeyListenerVerdict BaseUrl string; Assert-FastLlmApiKeyListener BaseUrl string; Assert-FastLlmApiKeyListenerAfterSend BaseUrl string') "key path static: no function in FastLlm.ApiKey.ps1 takes key material as [string], [char[]] or [byte[]]; the text and array parameters are codes, fixed messages, folders and URLs ($($loggable -join '; '))"
     $callSiteFiles = @('fast-llm.ps1', 'fast-llm-ui.ps1', 'src/FastLlm.psm1', 'src/FastLlm.ApiKey.ps1', 'src/FastLlm.Runtime.ps1', 'src/FastLlm.Sidecar.ps1', 'src/FastLlm.RunLog.ps1', 'src/FastLlm.ConnectInfo.ps1', 'src/FastLlm.BackgroundHost.ps1', 'src/FastLlm.ServingSettings.ps1', 'src/FastLlm.UiFlow.ps1', 'src/FastLlm.UiBackground.ps1', 'src/FastLlm.SupportBundle.ps1', 'src/FastLlm.SignInStart.ps1')
     # Every fluent window file is scanned too, as a glob, so a page added later is covered without touching this list.
     $fluentFiles = @(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Filter 'FastLlm.UiFluent*.ps1' -File | Sort-Object Name | ForEach-Object { 'src/' + $_.Name })
@@ -1443,7 +1443,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
             }
         }
     }
-    Check ($callProblems.Count -eq 0 -and $referenceCalls -ge 14 -and $sourceCalls -ge 9) "M2 static: at every call site (fast-llm.ps1, the window, the module, Runtime, ConnectInfo and the rest) text that may hold the key is passed inside a [ref] ($referenceCalls calls), and the key as text is never an argument or pipeline input of a command ($sourceCalls uses) $($callProblems -join '; ')"
+    Check ($callProblems.Count -eq 0 -and $referenceCalls -ge 14 -and $sourceCalls -ge 9) "key path static: at every call site (fast-llm.ps1, the window, the module, Runtime, ConnectInfo and the rest) text that may hold the key is passed inside a [ref] ($referenceCalls calls), and the key as text is never an argument or pipeline input of a command ($sourceCalls uses) $($callProblems -join '; ')"
     # The fluent window block. Every key name starts at zero uses in every fluent file; the Connect page's exact read sites are set (RED
     # first) when that page is written. The classic window: checks read only fast-llm-ui.ps1 and are not changed here.
     $fluentKeyNames = @('ReadUiApiKey', 'Get-FastLlmApiKeyForDisplay', 'Get-FastLlmApiKeyText', 'Invoke-FastLlmUiKeyCopy', 'SetUiClipboardPayload', 'shownKey', 'PasswordBox', 'SetDataObject')
@@ -1647,7 +1647,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
             if (-not $fn.ContainsKey($name)) { $found.Add("[structure] $name is missing") }
         }
         if ($found.Count -gt 0) { return $found.ToArray() }
-        # K2: leave, enter and refresh
+        # Leave, enter and refresh
         if ((& $commandsOf $fn['Exit-FastLlmUiFluentConnect']) -cnotcontains $hide) { $found.Add('[leave] the Leave hook does not mask the key') }
         if ($Text -cnotmatch "Register-FastLlmUiFluentPage -Id 'Connect'[^\r\n]*-Enter 'Enter-FastLlmUiFluentConnect' -Leave 'Exit-FastLlmUiFluentConnect' -Update 'Update-FastLlmUiFluentConnect'") { $found.Add('[leave] Connect is not registered with its Enter, Leave and Update hooks') }
         if ((& $commandsOf $fn['Enter-FastLlmUiFluentConnect']) -cnotcontains 'Update-FastLlmUiFluentConnectContent') { $found.Add('[enter] Enter does not rebuild the content through the masking function') }
@@ -1661,14 +1661,14 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
         $maskWrites = @($fn[$hide].FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$keyBox.Text' -and $n.Right.Extent.Text -ceq "[string] `$c['Mask']" }, $true))
         if ($maskWrites.Count -ne 1 -or (& $commandsOf $fn[$hide]) -ccontains 'ReadUiApiKey') { $found.Add('[mask] the masking function does not write the mask into the key box (or it reads the key)') }
         if (-not $Text.Contains('[System.Windows.DataObject]::AddCopyingHandler($keyBox, [System.Windows.DataObjectCopyingEventHandler] { param($sender, $routed) $routed.CancelCommand() })')) { $found.Add('[drag] the drag-out copy of the key box is not cancelled') }
-        # K3: a page that is no longer visible masks the key
+        # A page that is no longer visible masks the key
         $visible = $fn['Invoke-FastLlmUiFluentConnectVisibleChanged']
         $ifs = @($visible.FindAll({ param($n) $n -is [Management.Automation.Language.IfStatementAst] }, $true))
         $maskedOnHide = $false
         foreach ($i in $ifs) { if ($i.Clauses[0].Item1.Extent.Text -ceq '-not [bool] $Routed.NewValue' -and (& $commandsOf $i.Clauses[0].Item2) -ccontains $hide) { $maskedOnHide = $true } }
         if ($ifs.Count -ne 1 -or -not $maskedOnHide) { $found.Add('[hidden] the visibility handler does not mask the key when the page is no longer visible') }
         if (-not $Text.Contains('$Page.Add_IsVisibleChanged({ param($sender, $routed) Invoke-FastLlmUiFluentConnectVisibleChanged -Routed $routed })')) { $found.Add('[hidden] the page IsVisibleChanged event is not wired to the visibility handler') }
-        # K4: the Copy command binding
+        # The Copy command binding
         $handler = {
             param($Variable, $Event)
             $calls = @($tree.FindAll({ param($n) $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and [string]$n.Member.Extent.Text -ceq $Event -and $n.Expression.Extent.Text -ceq $Variable }, $true))
@@ -1685,7 +1685,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
         $wrapper = $fn['Set-FastLlmUiFluentClipboardText']
         $outside = @($clipboardUses | Where-Object { $_.Index -lt $wrapper.Extent.StartOffset -or $_.Index -ge $wrapper.Extent.EndOffset })
         if ($clipboardUses.Count -ne 1 -or $outside.Count -ne 0) { $found.Add("[clipboard] a clipboard API is used outside the one field-copy wrapper ($($clipboardUses.Count) uses)") }
-        # K5: Cut is blocked
+        # Cut is blocked
         $cutCan = & $handler '$cutBinding' 'Add_CanExecute'
         $cutExecuted = & $handler '$cutBinding' 'Add_Executed'
         $assigns = { param($block) @($block.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] }, $true) | ForEach-Object { ($_.Left.Extent.Text.ToLowerInvariant() + '=' + $_.Right.Extent.Text) }) }
@@ -1724,7 +1724,7 @@ public sealed class FlApiKeyWiringRecorder : IDisposable {
     $clipboardLines = @($connectText -split "`r?`n" | Where-Object { $_ -cmatch 'Set-FastLlmUiFluentClipboardText' -and $_ -cnotmatch '^\s*function ' })
     Check ($clipboardLines.Count -eq 1 -and $clipboardLines[0] -cmatch '-Text \(\[string\]\$Sender\.Tag\)' -and $clipboardLines[0] -cnotmatch 'ReadUiApiKey|shownKey|keyBox') 'fluent window: the plain clipboard wrapper is called once, with a field Copy button tag, never a key source'
     Check ($connectText.Contains('ApplicationCommands]::Copy') -and $connectText.Contains('Invoke-FastLlmUiFluentConnectKeyCopy')) 'fluent window: the key box Copy command (Ctrl+C, Ctrl+Insert, context menu) is bound and runs the key Copy function'
-    # The Settings page (PR 3c): the key is never read, and the key setting is written only as today's Save writes it (on, on, off); the one rotate stays in
+    # The Settings page: the key is never read, and the key setting is written only as today's Save writes it (on, on, off); the one rotate stays in
     # today's NewUiApiKey (fast-llm-ui.ps1), which the page reaches with the window as owner, twice (Create a new key, and the Save fallback). Every
     # MessageBox that shows an exception text goes through ConvertTo-FastLlmKeyFreeText -Text ([ref] ...).
     $settingsFile = 'src/FastLlm.UiFluentSettings.ps1'
@@ -1836,10 +1836,10 @@ function Invoke-X {
     $classicUiText = [IO.File]::ReadAllText((Join-Path $root 'fast-llm-ui.ps1'))
     Check (@([regex]::Matches($classicUiText, '(?i)-Action\s+rotate')).Count -eq 1 -and @([regex]::Matches($classicUiText, '(?i)(?<![A-Za-z0-9_-])ReadUiApiKey(?![A-Za-z0-9_-])')).Count -ge 1) 'fluent window: the classic window still has its one -Action rotate (in NewUiApiKey), which the Settings page reaches only through that function'
     $cliTextForShow = [IO.File]::ReadAllText((Join-Path $root 'fast-llm.ps1'))
-    Check ($cliTextForShow.Contains('[Console]::Out.WriteLine([string] $apiKeyChange.key)') -and $cliTextForShow -cnotmatch '(?m)^[^#\r\n]*\b(Write-Output|Write-Host|Write-Information|Write-Verbose|Out-String|Out-Host|Out-File|Set-Content|Add-Content|Tee-Object|Set-Clipboard|ConvertTo-Json)\b[^\r\n]*\.key\b') 'M2 static: settings -ApiKey show writes the key straight to standard output; no cmdlet is given it'
+    Check ($cliTextForShow.Contains('[Console]::Out.WriteLine([string] $apiKeyChange.key)') -and $cliTextForShow -cnotmatch '(?m)^[^#\r\n]*\b(Write-Output|Write-Host|Write-Information|Write-Verbose|Out-String|Out-Host|Out-File|Set-Content|Add-Content|Tee-Object|Set-Clipboard|ConvertTo-Json)\b[^\r\n]*\.key\b') 'key path static: settings -ApiKey show writes the key straight to standard output; no cmdlet is given it'
     $keySourceText = [IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.ApiKey.ps1'))
     $readStoreBody = [string]@($keyFunctions | Where-Object { $_.Name -ceq 'Read-FastLlmApiKeyStore' })[0].Extent.Text
-    Check ($readStoreBody.Contains('ConvertFrom-FastLlmApiKeyProtected -Protected ([ref] $bytes)') -and $readStoreBody -cnotmatch 'Unprotect-FastLlmApiKey' -and @($callSiteFiles | Where-Object { $_ -cne 'src/FastLlm.ApiKey.ps1' -and [IO.File]::ReadAllText((Join-Path $root $_)) -cmatch 'Unprotect-FastLlmApiKey|ConvertTo-FastLlmApiKeyHolder|ConvertFrom-FastLlmApiKeyProtected' }).Count -eq 0) 'M2 static: the store read hands even the protected bytes on inside a [ref]; nothing outside FastLlm.ApiKey.ps1 builds a holder or unprotects'
+    Check ($readStoreBody.Contains('ConvertFrom-FastLlmApiKeyProtected -Protected ([ref] $bytes)') -and $readStoreBody -cnotmatch 'Unprotect-FastLlmApiKey' -and @($callSiteFiles | Where-Object { $_ -cne 'src/FastLlm.ApiKey.ps1' -and [IO.File]::ReadAllText((Join-Path $root $_)) -cmatch 'Unprotect-FastLlmApiKey|ConvertTo-FastLlmApiKeyHolder|ConvertFrom-FastLlmApiKeyProtected' }).Count -eq 0) 'key path static: the store read hands even the protected bytes on inside a [ref]; nothing outside FastLlm.ApiKey.ps1 builds a holder or unprotects'
     # No cmdlet inside the functions that hold the key as text or bytes (a cmdlet would be given it as input).
     $plainHolders = @('ConvertTo-FastLlmApiKeyHolder', 'Get-FastLlmApiKeyText', 'New-FastLlmApiKey', 'Get-FastLlmApiKeyId', 'Protect-FastLlmApiKey', 'ConvertFrom-FastLlmApiKeyProtected', 'Get-FastLlmApiKeyForDisplay')
     $cmdletUses = New-Object 'System.Collections.Generic.List[string]'
@@ -1849,7 +1849,7 @@ function Invoke-X {
             if ($usedName -and $usedName -cnotin @('New-FastLlmApiKeyFailure', 'Get-FastLlmApiKeyText', 'ConvertTo-FastLlmApiKeyHolder', 'Read-FastLlmApiKeyStore', 'Add-Type')) { $cmdletUses.Add($keyFunction.Name + ' uses ' + $usedName) }
         }
     }
-    Check ($cmdletUses.Count -eq 0) "M2 static: the functions that hold the key as text or bytes call no cmdlet with it (only their own typed-failure, holder and store functions) $($cmdletUses -join '; ')"
+    Check ($cmdletUses.Count -eq 0) "key path static: the functions that hold the key as text or bytes call no cmdlet with it (only their own typed-failure, holder and store functions) $($cmdletUses -join '; ')"
     # The text of a key failure is fixed text. New-FastLlmApiKeyFailure takes its code and message as plain strings (they are fixed, so
     # they may be logged); what must never happen is a message built from a value - the key, part of it, or an error text that could
     # echo it. So at every call, in every file, -Code is a literal api-key code and -Message is a string literal, or a literal with
@@ -1879,7 +1879,7 @@ function Invoke-X {
             $failureProblems.Add("$where -Message is not fixed text: $([string]$messageArgument.Extent.Text)")
         }
     }
-    Check ($failureProblems.Count -eq 0 -and $failureCalls -ge 12) "M2 static: every key failure ($failureCalls calls) is built from a literal api-key code and fixed text; no message is assembled from a value that could hold the key $($failureProblems -join '; ')"
+    Check ($failureProblems.Count -eq 0 -and $failureCalls -ge 12) "key path static: every key failure ($failureCalls calls) is built from a literal api-key code and fixed text; no message is assembled from a value that could hold the key $($failureProblems -join '; ')"
     # The same for what FastLlm.ApiKey.ps1 throws directly, and for the "flag cannot be known" failure: a typed key failure or a literal.
     $throwProblems = New-Object 'System.Collections.Generic.List[string]'
     foreach ($thrown in @($keyTree.FindAll({ param($node) $node -is [Management.Automation.Language.ThrowStatementAst] }, $true))) {
@@ -1887,9 +1887,9 @@ function Invoke-X {
         if ($thrownText -cnotmatch "^throw \(New-FastLlmApiKeyFailure -Code '" -and $thrownText -cnotmatch "^throw '[^'`$]*'$") { $throwProblems.Add("line $($thrown.Extent.StartLineNumber): $thrownText") }
     }
     $proofNumbers = [IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.Runtime.ps1'))
-    Check ($throwProblems.Count -eq 0 -and $proofNumbers.Contains('$proofWithout = 0') -and $proofNumbers.Contains('$proofWith = 0') -and @([regex]::Matches($proofNumbers, '\$proofWith(out)? = (?!0\b|\[int\] \()')).Count -eq 0) "M2 static: FastLlm.ApiKey.ps1 throws only typed key failures and literals, and the two numbers the proof's message carries are HTTP status numbers $($throwProblems -join '; ')"
+    Check ($throwProblems.Count -eq 0 -and $proofNumbers.Contains('$proofWithout = 0') -and $proofNumbers.Contains('$proofWith = 0') -and @([regex]::Matches($proofNumbers, '\$proofWith(out)? = (?!0\b|\[int\] \()')).Count -eq 0) "key path static: FastLlm.ApiKey.ps1 throws only typed key failures and literals, and the two numbers the proof's message carries are HTTP status numbers $($throwProblems -join '; ')"
     $settingFailureBody = [string]@((Get-SourceTree 'src/FastLlm.ServingSettings.ps1').FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'New-FastLlmApiKeySettingFailure' }, $true))[0].Body.Extent.Text
-    Check ($settingFailureBody -cmatch "-ArgumentList 'api-key-setting-unreadable: [^'`$]+'\s*\r?\n" -and @([regex]::Matches($settingFailureBody, '\$[A-Za-z]+') | ForEach-Object { $_.Value } | Where-Object { $_ -cne '$failure' }).Count -eq 0) 'M2 static: the "flag cannot be known" failure is one literal text (nothing is inserted into it)'
+    Check ($settingFailureBody -cmatch "-ArgumentList 'api-key-setting-unreadable: [^'`$]+'\s*\r?\n" -and @([regex]::Matches($settingFailureBody, '\$[A-Za-z]+') | ForEach-Object { $_.Value } | Where-Object { $_ -cne '$failure' }).Count -eq 0) 'key path static: the "flag cannot be known" failure is one literal text (nothing is inserted into it)'
 
     # Behavioural part: with module logging on for FastLLM and for PowerShell's own utility and management cmdlets, run the store read,
     # the store state, Show / Copy, settings -ApiKey show, the scrub, a keyed request and a whole keyed start with a marker key, and read
@@ -2010,7 +2010,7 @@ function Invoke-X {
     }
     foreach ($logInfoLine in @(Get-ModuleLogEvidenceLines $logKind $logEventLog $PID $logBegin $logEvidence $logText $logCanaryOne $logCanaryTwo $logTapReport)) { Write-Host $logInfoLine }
     if (-not $logResults.ran -or -not $logResults.sawTwo) {
-        $logSkipText = "the module-logging check (M2, behavioural) did not run to the end on this host: log source '$logKind', first canary seen: $($logResults.sawOne), second canary seen: $($logResults.sawTwo), live capture start error: '$($script:moduleLogTapStartError)'."
+        $logSkipText = "the module-logging check (the key path, behavioural) did not run to the end on this host: log source '$logKind', first canary seen: $($logResults.sawOne), second canary seen: $($logResults.sawTwo), live capture start error: '$($script:moduleLogTapStartError)'."
         # On Windows PowerShell 5.1 - the PowerShell the product runs in - this check is not optional: it is the only one that sees a key
         # handed to a cmdlet or to a module function as a plain value wherever that happens. A host that cannot read its own PowerShell
         # operational log fails the suite here; it does not pass with a skip.
@@ -2041,7 +2041,7 @@ function Invoke-X {
         Check ($logFindings.Count -eq 0) "module logging: what PowerShell logged ($($logText.Length) characters, source '$logKind') holds no key, no part of it, and no comma-joined characters or bytes of it ($($logFindings -join '; '))"
     }
 
-    # ================= L2: the documented limits name the port that is free while FastLLM is stopped =================
+    # ================= The documented limits name the port that is free while FastLLM is stopped =================
     $securityText = [IO.File]::ReadAllText((Join-Path $root 'SECURITY.md'))
     $readmeText = [IO.File]::ReadAllText((Join-Path $root 'README.md'))
     $limitsText = ''

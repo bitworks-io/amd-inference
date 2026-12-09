@@ -285,7 +285,7 @@ try {
     $cardText=(@($withRow.clients | ForEach-Object { $_.title + ' ' + $_.snippet }) -join "`n")
     Check ($cardText -cnotmatch '(?i)embedding' -and @($withRow.clients).Count -eq @((Get-FastLlmConnectionInfo -Status (New-Status 8080 32768)).clients).Count) 'embeddings-row: no client card mentions embeddings, and no card was added'
     Check ($withRow.embeddings.label -cnotmatch '(?i)connected|works with|supported' -and (Get-FastLlmEmbeddingsStatusText -Status (New-SidecarStatus (New-Block))) -ceq "Embeddings: ready at http://127.0.0.1:8081/v1 (model 'test-embedding-model-q8', 1024 dimensions).") 'embeddings-row: the status line states the checked facts and makes no connection claim'
-    # F8: .NET's \d matches digits of other scripts, and the cast of those to a number throws. Only ASCII digits make a port.
+    # .NET's \d matches digits of other scripts, and the cast of those to a number throws. Only ASCII digits make a port.
     $arabicPort=([string][char]0x0668)+([string][char]0x0660)+([string][char]0x0668)+([string][char]0x0661)
     $arabicRow=$null; $arabicThrew=$false
     try { $arabicRow=Get-FastLlmConnectionInfo -Status (New-SidecarStatus (New-Block 'ready' $true ("http://127.0.0.1:$arabicPort/v1"))) } catch { $arabicThrew=$true }

@@ -597,7 +597,7 @@ try {
     Check ([string]$busyStatus.phase -ceq 'failed' -and [string]$busyStatus.failureCode -ceq 'port-in-use' -and [string]$busyStatus.endpoint -ceq "http://127.0.0.1:$busyPort/v1" -and ($null -eq $busyIdentity -or $null -eq $busyIdentity.pid -or [int]$busyIdentity.pid -le 0) -and -not (Test-Path -LiteralPath $busyDiagnostic)) 'occupied-port-plain-message: no second port was tried'
     Check ($null -ne $busyFailure -and $busyFailure.Message.Contains('Attach running')) 'occupied-port-names-background-run: the message names Attach running'
 
-    # occupied-port-wildcard-listener (R2): a wildcard listener on the port refuses, although a trial bind of 127.0.0.1 alone would succeed.
+    # occupied-port-wildcard-listener: a wildcard listener on the port refuses, although a trial bind of 127.0.0.1 alone would succeed.
     $wildPort=Get-FreeTestPort
     foreach($wildAddress in @([Net.IPAddress]::Any,[Net.IPAddress]::IPv6Any,[Net.IPAddress]::Loopback,[Net.IPAddress]::IPv6Loopback)){
         $wildFailure=$null
@@ -618,7 +618,7 @@ try {
     try { & $module { param($N) Assert-FastLlmLoopbackPortFree -Port $N } $freshPort } catch { $freeFailure=$_.Exception }
     Check ($null -eq $freeFailure) 'a free port passes both the table read and the trial bind'
 
-    # occupied-port-table-error-fails-closed (R2)
+    # occupied-port-table-error-fails-closed
     $tableFailure=$null
     try { & $module { param($N,$P) Assert-FastLlmLoopbackPortFree -Port $N -ListenerProvider $P } $freshPort { throw 'simulated listener table failure' } } catch { $tableFailure=$_.Exception }
     Check ($null -ne $tableFailure -and [string]$tableFailure.Data['FastLlmFailureCode'] -ceq 'port-in-use' -and [string]$tableFailure.Data['FastLlmReason'] -ceq 'PortInUse') 'occupied-port-table-error-fails-closed: a table read error refuses with port-in-use'
@@ -634,7 +634,7 @@ try {
     Check (-not (& $module { param($H) Test-FastLlmServerBindFailure -HostProcess $H -Port 18181 } (New-FakeOutputHost $null))) 'Test-FastLlmServerBindFailure: no output does not match'
     Check (-not (& $module { (Get-Command Test-FastLlmServerBindFailure).Parameters.ContainsKey('Text') })) 'Test-FastLlmServerBindFailure: has no -Text parameter (engine output is never a parameter value)'
 
-    # server-bind-failure-mapped (R2): the child prints llama-server's bind error and exits 1 before /health.
+    # server-bind-failure-mapped: the child prints llama-server's bind error and exits 1 before /health.
     $bindPort=Get-FreeTestPort
     $bindRoot=Join-Path $temp 'bind-failure'
     $bindLock=Enter-FastLlmOperation $bindRoot
@@ -1176,7 +1176,7 @@ try {
     $startFunctionText=(& $module { (Get-Command Start-FastLlmServer).ScriptBlock.ToString() })
     Check ($startFunctionText -match 'ValidateSet\(0,\s*15,\s*30,\s*60\)\]\s*\[int\]\s*\$IdleStopMinutes\s*=\s*0' -and $startFunctionText.Contains('$supervisorOptions.IdleStopMinutes') -and $startFunctionText.Contains('$startAgain.IdleStopMinutes')) 'idle-start: Start-FastLlmServer defaults to 0, passes it on and keeps it for the stand-in start'
     # The bench path never opts in: no bench caller passes IdleStopMinutes, so a direct caller gets 0.
-    # The Fluent window's Settings page (PR 3c) is the window's settings writer, as fast-llm-ui.ps1 is (which this src scan never covered): its one use is
+    # The Fluent window's Settings page is the window's settings writer, as fast-llm-ui.ps1 is (which this src scan never covered): its one use is
     # the saved idle setting written by Set-FastLlmServingSettings, pinned just below, so it is not a bench caller.
     $benchSrcFiles=@(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Filter '*.ps1')
     $benchIdleUsers=@($benchSrcFiles | Where-Object { ([IO.File]::ReadAllText($_.FullName)).Contains('IdleStopMinutes') })

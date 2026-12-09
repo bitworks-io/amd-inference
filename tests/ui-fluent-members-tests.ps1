@@ -88,7 +88,7 @@ $path=Join-Path $root 'fast-llm-ui.ps1'
 $errors=$null
 $tree=[System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$errors)
 Check ($errors.Count -eq 0) 'fast-llm-ui.ps1 parses'
-# The seam is the one top-level statement that calls Initialize-FastLlmUiFluentShell, whether or not a guard wraps it (5b removes the guard).
+# The seam is the one top-level statement that calls Initialize-FastLlmUiFluentShell, whether or not a guard wraps it (the flip removes the guard).
 function Get-TopLevelCalls($Ast,[string]$Name){
     $calls=@($Ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst] -and [string]$n.GetCommandName() -ceq $Name},$true)|Where-Object{
         $fnOwner=$_.Parent; while($null -ne $fnOwner -and $fnOwner -isnot [System.Management.Automation.Language.FunctionDefinitionAst]){$fnOwner=$fnOwner.Parent}
@@ -237,12 +237,12 @@ function Get-NormalizedText([string]$Path){
     return ([Text.Encoding]::UTF8.GetString($bytes,$start,$bytes.Length-$start)).Replace("`r`n","`n")
 }
 
-# Structural T2: every adapter in the control table is bound by a binding row (a `Name = '...'` row of a Get-FastLlmUiFluent*Bindings function or
+# Structural: every adapter in the control table is bound by a binding row (a `Name = '...'` row of a Get-FastLlmUiFluent*Bindings function or
 # of the shell's binding table) or is on the pending list with its PR. The suite does not load the shell or Home off Windows, so the bound names are read by AST.
 # A later task removes an entry from the pending list when it binds the adapter.
 $pendingAdapters=@{
-    # PR 3b: Models (all bound by Get-FastLlmUiFluentModelsBindings now).
-    # PR 3c: Settings (all bound by Get-FastLlmUiFluentSettingsBindings now).
+    # Models (all bound by Get-FastLlmUiFluentModelsBindings now).
+    # Settings (all bound by Get-FastLlmUiFluentSettingsBindings now).
 }
 # A binding function counts only when Get-FastLlmUiFluentBindingTable calls it: one the table never calls binds nothing at run time.
 function Get-CalledBindingFunctions([string[]]$Files){
@@ -322,12 +322,12 @@ Check ($plantUnbound.Count -eq 1 -and $plantUnbound[0] -ceq 'plantedButton') 'se
 $plantPending=@('statusLabel'|Where-Object{$boundNames -ccontains $_})
 Check ($plantPending.Count -eq 1) 'self-check: the bound-name list would catch a bound adapter put on the pending list'
 
-# ===== PR 3b: Models pins (Task 1) =====
+# ===== Models pins =====
 # Row events: the rows that open a page or a section must never carry a Click event, or today's dialogs (switch picker, models and components
 # windows, Connect dialog) would open from the fluent window. Read by AST from the binding rows (a hashtable with a literal Name). A row for one of
 # these names must have Event = ''. A name with no row yet must be on the pending list (adapter pending, or the row not flipped yet).
 $eventlessRowNames=@('switchButton','modelsButton','componentsButton','connectButton','settingsButton','updateBox','experimentalBox','licenseBox')
-# Every protected row is eventless now (Home's Switch row was flipped by PR 3b Task 7); a row listed here that is already eventless is a finding.
+# Every protected row is eventless now (Home's Switch row too); a row listed here that is already eventless is a finding.
 $eventlessPending=@{}
 function Get-EventlessRowFindings([string[]]$Texts,[string[]]$Names,[hashtable]$Pending,[hashtable]$AdapterPending){
     $found=New-Object System.Collections.ArrayList
@@ -368,9 +368,9 @@ $plantEventless="function Get-FastLlmUiFluentPlantBindings { return @(@{ Name = 
 Check ((Get-EventlessRowFindings @($plantEventless) @('switchButton') @{'switchButton'='x'} @{}).Count -eq 1) 'self-check: an eventless row left on the pending list is flagged'
 Check ((Get-EventlessRowFindings @('function F { 1 }') @('modelsButton') @{} @{}).Count -eq 1) 'self-check: a protected name with no row and no pending entry is flagged'
 
-# The tick hook: Update-FastLlmUiFluentModels (the Models page's tick hook, added by PR 3b) must call no list build, store read, panel fill or picker
+# The tick hook: Update-FastLlmUiFluentModels (the Models page's tick hook) must call no list build, store read, panel fill or picker
 # function; the page computes those only when it opens or when an action asks. When the function is not in the tree yet the pin has nothing to read.
-# The one allowed call is the picker (or its helper Update-FastLlmUiFluentModelsPicker) inside the edge branch (an If statement), which the lead accepted.
+# The one allowed call is the picker (or its helper Update-FastLlmUiFluentModelsPicker) inside the edge branch (an If statement).
 $tickForbidden=@('Get-FastLlmUiSwitchPickerModel','Update-FastLlmUiFluentModelsPicker','Update-FastLlmUiFluentModelsList','Get-FastLlmInstalledModels','Get-FastLlmComponentInventory','Get-FastLlmModelLeftovers','FillModelsPanel','FillComponentsPanel')
 function Get-TickHookFindings([string[]]$Texts,[string[]]$Forbidden,[string]$FunctionName){
     $found=New-Object System.Collections.ArrayList
@@ -401,9 +401,9 @@ foreach($fb in $tickForbidden){
 Check ((Get-TickHookFindings @('function Update-FastLlmUiFluentModels { if ($edge) { Get-FastLlmUiSwitchPickerModel } }') $tickForbidden 'Update-FastLlmUiFluentModels').Count -eq 0) 'self-check: the picker inside an If (the edge branch) is allowed'
 Check ((Get-TickHookFindings @('function Update-FastLlmUiFluentModels { Get-FastLlmUiSwitchPickerModel }') $tickForbidden 'Update-FastLlmUiFluentModels').Count -eq 1) 'self-check: the picker outside an If is flagged'
 Check ((Get-TickHookFindings @('function Update-FastLlmUiFluentOther { FillModelsPanel }') $tickForbidden 'Update-FastLlmUiFluentModels').Count -eq 0) 'self-check: another function is not scanned'
-# ===== end PR 3b: Models pins (Task 1) =====
+# ===== end Models pins =====
 
-# ===== PR 3b: form BeginInvoke and the fluent view contract (Task 5) =====
+# ===== Form BeginInvoke and the fluent view contract =====
 # The form adapter's BeginInvoke ScriptMethod (the remove flows queue their list rebuild with it) must call exactly one Dispatcher.BeginInvoke on
 # $Window.Dispatcher, at Normal priority, with the $Method parameter, inside a closure over $Window. Read by AST so it runs on every platform.
 # Mutants it kills: Background, ApplicationIdle or Input priority; a synchronous Invoke; a body that drops $Method; a missing GetNewClosure.
@@ -459,8 +459,8 @@ Check ($plantSync -cne $formText -and (Get-FormBeginInvokeFindings $plantSync).C
 Check ((Get-FormBeginInvokeFindings 'function F { 1 }').Count -eq 1) 'self-check: no BeginInvoke ScriptMethod at all is flagged'
 
 # The fluent view contract. The three Remove* functions of fast-llm-ui.ps1 read the open window's view hashtable ($script:modelsView or
-# $script:componentsView). The fluent Models page builds its own view with New-FastLlmUiFluentModelsView / New-FastLlmUiFluentComponentsView (PR 3b
-# Task 6), and every key those bodies read (plus refresh) must be a key of that hashtable literal. panel and free are the classic WinForms controls and must
+# $script:componentsView). The fluent Models page builds its own view with New-FastLlmUiFluentModelsView / New-FastLlmUiFluentComponentsView,
+# and every key those bodies read (plus refresh) must be a key of that hashtable literal. panel and free are the classic WinForms controls and must
 # be absent; dialog is $script:form; file is Join-Path $script:FastLlmUiFluentSourceRoot of the same config/ literal the classic view uses.
 $viewRead=@{}
 $classicAst=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'fast-llm-ui.ps1'),[ref]$null,[ref]$null)
@@ -517,14 +517,14 @@ $viewGood=@{
     'New-FastLlmUiFluentComponentsView'="function New-FastLlmUiFluentComponentsView { return @{dialog=`$script:form;message=`$m;root=`$r;file=(Join-Path `$script:FastLlmUiFluentSourceRoot 'config/components.json');refresh='Update-FastLlmUiFluentComponentsList'} }`nfunction Update-FastLlmUiFluentComponentsList { }"}
 foreach($spec in $viewSpecs){
     $fn=$spec.Fn
-    # The real constructor: Task 6 adds it. Until a source file defines it, only the self-checks run; once defined the contract is enforced.
+    # The real constructor: until a source file defines it, only the self-checks run; once defined the contract is enforced.
     $defined=@($rowTexts|Where-Object{$_ -cmatch "(?m)^function\s+$([regex]::Escape($fn))\b"})
     if($defined.Count -gt 0){
         $vf=Get-ViewContractFindings $rowTexts $fn $spec.Read $spec.Config $spec.Refresh
         foreach($f in $vf){Write-Host "FINDING: $f"}
         Check ($vf.Count -eq 0) "$fn names every key the Remove* bodies read, plus refresh, with no panel or free, dialog = `$script:form and the config/ file"
     }
-    else{Write-Host "INFO: $fn is not defined yet (PR 3b Task 6); the contract pin is enforced once it is"}
+    else{Write-Host "INFO: $fn is not defined yet; the contract pin is enforced once it is"}
     $good=$viewGood[$fn]
     Check ((Get-ViewContractFindings @($good) $fn $spec.Read $spec.Config $spec.Refresh).Count -eq 0) "self-check: a well formed $fn passes"
     foreach($k in @($spec.Read)+@('refresh')){
@@ -543,9 +543,9 @@ foreach($spec in $viewSpecs){
     Check ((Get-ViewContractFindings @($good.Substring(0,$good.IndexOf("`nfunction $($spec.Refresh)"))) $fn $spec.Read $spec.Config $spec.Refresh).Count -ge 1) "self-check: $fn whose refresh target is defined nowhere is flagged"
     Check ((Get-ViewContractFindings @('function F { 1 }') $fn $spec.Read $spec.Config $spec.Refresh).Count -eq 1) "self-check: a missing $fn is flagged"
 }
-# ===== end PR 3b: form BeginInvoke and the fluent view contract (Task 5) =====
+# ===== end form BeginInvoke and the fluent view contract =====
 
-# Pages (G2, N1): every page registered with Register-FastLlmUiFluentPage passes a -Status element, and that element is a TextBlock with a Polite live
+# Pages: every page registered with Register-FastLlmUiFluentPage passes a -Status element, and that element is a TextBlock with a Polite live
 # setting in the page's registered XAML; the set of registered FastLlm.<Page> markup equals the set of registered ids; and every pane item that is not
 # a registered page is one of the coming-later items. Read by AST and XML, so it runs on every platform.
 $comingLater=@()
@@ -830,7 +830,7 @@ Check ((Get-FrozenTableProblems $cnMutKey $connectFrozen).Count -ge 1) 'mutation
 Check ((Get-FrozenTableProblems $cnMutDrop $connectFrozen).Count -ge 1) 'mutation check: a dropped Connect table key fails the frozen literal'
 Check ((Get-FrozenTableProblems (Copy-Table $connectTable) $connectFrozen).Count -eq 0) 'control: an unchanged copy of the Connect table passes the frozen literal'
 
-# ===== PR 3b: input style pins (Task 3) =====
+# ===== Input style pins =====
 # The shell's TextBox, ComboBox, ComboBoxItem and spin button styles, read from the registered shell markup (XML), so they run on every platform. Each pin names
 # one rule; the plants below change one character-run of the real shell text and each must be flagged.
 function Get-StylePinFailures([string]$ShellText){
@@ -1022,7 +1022,7 @@ Check ($expGone -cne $expShell -and -not (Test-ExpanderForegroundPin $expGone)) 
 $expDim=[regex]::Replace($expShell,'(<Style x:Key="FastLlm\.ExpanderStyle" TargetType="Expander">\s*<Setter Property="Foreground" Value="\{DynamicResource )FastLlm\.TextPrimaryBrush(\}"/>)','$1FastLlm.DisabledTextBrush$2')
 Check ($expDim -cne $expShell -and -not (Test-ExpanderForegroundPin $expDim)) 'mutation check: the Expander style pointed at a dim brush is flagged'
 
-# ===== PR 3c review fix: caption wrapping (a non-wrapping AccessText clips at 2.25 text scale) =====
+# ===== Caption wrapping (a non-wrapping AccessText clips at 2.25 text scale) =====
 # The caption presenter of the CheckBox and the switch, and the selection presenter of the ComboBox, each carry a Resources dictionary whose AccessText and TextBlock styles set TextWrapping Wrap.
 function Get-WrapPinFailures([string]$ShellText){
     $fails=New-Object System.Collections.ArrayList
@@ -1037,7 +1037,7 @@ function Get-WrapPinFailures([string]$ShellText){
         if($want.Count -ne 1){[void]$fails.Add("$($spec[0]) has $($want.Count) $($spec[1]) presenters, expected 1");continue}
         foreach($target in 'AccessText','TextBlock'){
             $wantWrap='Wrap'
-            if($spec[1] -ceq 'selection' -and $target -ceq 'TextBlock'){$wantWrap='NoWrap'}   # PR 3c CI round 1: a selection box is one line, trimmed
+            if($spec[1] -ceq 'selection' -and $target -ceq 'TextBlock'){$wantWrap='NoWrap'}   # a selection box is one line, trimmed
             $hit=@($want[0].SelectNodes("*[local-name()='ContentPresenter.Resources']/*[local-name()='Style']") | Where-Object { $_.GetAttribute('TargetType') -ceq $target -and @($_.SelectNodes("*[local-name()='Setter'][@Property='TextWrapping'][@Value='$wantWrap']")).Count -eq 1 })
             if($hit.Count -ne 1){[void]$fails.Add("the $($spec[1]) presenter of $($spec[0]) has no $target style with TextWrapping $wantWrap")}
         }
@@ -1062,7 +1062,7 @@ for($wk=0;$wk -lt $wrapPos.Count;$wk++){
     $mutated=$wrapLf.Remove($wrapPos[$wk],$wrapOne.Length).Insert($wrapPos[$wk],'<Style TargetType="AccessText"><Setter Property="TextWrapping" Value="NoWrap"/></Style>')
     Check ((Get-WrapPinFailures $mutated).Count -ge 1) "self-check: a presenter without the wrapping AccessText style is flagged (presenter $($wk + 1) of 3)"
 }
-# PR 3c CI round 1: the selection TextBlock style does not wrap, trims and carries a tooltip. Each of the three parts is mutated away and must be flagged.
+# The selection TextBlock style does not wrap, trims and carries a tooltip. Each of the three parts is mutated away and must be flagged.
 $selLf=$shellText.Replace("`r`n","`n")
 foreach($selPlant in @(
     @{Name='selection wraps again';Old='<Setter Property="TextWrapping" Value="NoWrap"/>';New='<Setter Property="TextWrapping" Value="Wrap"/>'},
@@ -1071,9 +1071,9 @@ foreach($selPlant in @(
     Check ($selLf.IndexOf([string]$selPlant.Old,[StringComparison]::Ordinal) -ge 0) "selection plant '$($selPlant.Name)' matches the real shell text"
     Check ((Get-WrapPinFailures $selLf.Replace([string]$selPlant.Old,[string]$selPlant.New)).Count -ge 1) "self-check: a selection style mutant is flagged ($($selPlant.Name))"
 }
-# ===== end PR 3b: input style pins (Task 3) =====
+# ===== end input style pins =====
 
-# ===== PR 3b: Home Switch/Change and Activity copy pins (Task 7) =====
+# ===== Home Switch/Change and Activity copy pins =====
 $homeSrc=[IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.UiFluentHome.ps1'))
 $shellSrc=$shellText
 function Get-HomePinFunc([string]$Text,[string]$Name){
@@ -1085,22 +1085,22 @@ function Get-HomePinFunc([string]$Text,[string]$Name){
 $t7Switch=Get-HomePinFunc $homeSrc 'Invoke-FastLlmUiFluentHomeSwitch'
 $t7Change=Get-HomePinFunc $homeSrc 'Invoke-FastLlmUiFluentHomeChange'
 $t7Init=Get-HomePinFunc $homeSrc 'Initialize-FastLlmUiFluentHome'
-Check ($t7Switch -cmatch "Test-FastLlmUiFluentPageRegistered -Id 'Models'" -and $t7Switch -cmatch "Set-FastLlmUiFluentPage -Id 'Models' -FocusNav") 'Task 7: Home Switch navigates to Models, focusing the pane item'
-Check ($t7Change -cmatch "Test-FastLlmUiFluentPageRegistered -Id 'Models'" -and $t7Change -cmatch "Set-FastLlmUiFluentPage -Id 'Models'" -and $t7Change -cnotmatch '-FocusNav' -and $t7Change -cmatch "\['ModelsModelBox'\]" -and $t7Change -cmatch '\.Focus\(\)') 'Task 7: Home Change navigates to Models and focuses the model box'
-Check ($t7Init -cmatch "\`$Els\['SwitchButton'\]\.Add_Click\(\{[^}]*Invoke-FastLlmUiFluentHomeSwitch" -and $t7Init -cmatch "\`$Els\['ChangeButton'\]\.Add_Click\(\{[^}]*Invoke-FastLlmUiFluentHomeChange") 'Task 7: Switch and Change clicks are wired to the plain handlers'
-Check ($homeSrc -cnotmatch '<Button x:Name="ChangeButton"[^>]*IsEnabled="False"' -and $t7Init -cnotmatch "ChangeButton'\]\.ToolTip" -and $t7Init -cnotmatch "SetShowOnDisabled\(\`$Els\['ChangeButton'\]") 'Task 7: Change is enabled with no coming-later tooltip'
+Check ($t7Switch -cmatch "Test-FastLlmUiFluentPageRegistered -Id 'Models'" -and $t7Switch -cmatch "Set-FastLlmUiFluentPage -Id 'Models' -FocusNav") 'Home Switch navigates to Models, focusing the pane item'
+Check ($t7Change -cmatch "Test-FastLlmUiFluentPageRegistered -Id 'Models'" -and $t7Change -cmatch "Set-FastLlmUiFluentPage -Id 'Models'" -and $t7Change -cnotmatch '-FocusNav' -and $t7Change -cmatch "\['ModelsModelBox'\]" -and $t7Change -cmatch '\.Focus\(\)') 'Home Change navigates to Models and focuses the model box'
+Check ($t7Init -cmatch "\`$Els\['SwitchButton'\]\.Add_Click\(\{[^}]*Invoke-FastLlmUiFluentHomeSwitch" -and $t7Init -cmatch "\`$Els\['ChangeButton'\]\.Add_Click\(\{[^}]*Invoke-FastLlmUiFluentHomeChange") 'Switch and Change clicks are wired to the plain handlers'
+Check ($homeSrc -cnotmatch '<Button x:Name="ChangeButton"[^>]*IsEnabled="False"' -and $t7Init -cnotmatch "ChangeButton'\]\.ToolTip" -and $t7Init -cnotmatch "SetShowOnDisabled\(\`$Els\['ChangeButton'\]") 'Change is enabled with no coming-later tooltip'
 # the header button: strings, name, Els, table row, hosting
-Check ($homeSrc -cmatch "(?m)^\s*CopyFullOutputActivity\s*=\s*'Copy full output \(Activity\)'\s*$") 'Task 7: the string CopyFullOutputActivity is exactly Copy full output (Activity)'
-Check ($t7Init -cmatch '\$copy = New-Object System\.Windows\.Controls\.Button' -and $t7Init -cmatch "\`$copy\.Name = 'ActivityCopyButton'" -and $t7Init -cmatch "SetResourceReference\(\[System\.Windows\.FrameworkElement\]::StyleProperty, 'FastLlm\.LinkButtonStyle'\)" -and $t7Init -cmatch 'SetName\(\$copy,\s*\[string\]\s*\$s\.CopyFullOutputActivity\)' -and $t7Init -cmatch "\`$Els\['ActivityCopyButton'\] = \`$copy") 'Task 7: the header button is created in code, styled as the failure link, named from CopyFullOutputActivity and put in Els'
-Check ($t7Init -cmatch "FastLlmUiFluentActivityCopySlot -ceq 'Body'" -and $t7Init -cmatch "\`$Els\['ActivityBody'\]\.Children\.Insert\(0, \`$copy\)" -and $t7Init -cmatch "else \{ \`$Els\['ActivityExpander'\]\.Tag = \`$copy \}" -and $homeSrc -cmatch "FastLlmUiFluentActivityCopySlot = 'Tag'" -and $t7Init -cmatch 'HorizontalAlignment\]::Right') 'Task 7: slot Tag puts the button in Expander.Tag, slot Body inserts it first in the ActivityBody panel, right-aligned'
-Check ($homeSrc -cmatch '<StackPanel x:Name="ActivityBody">\s*<TextBox x:Name="ActivityBox"' -and $homeSrc -cnotmatch 'x:Name="ActivityCopyButton"' -and $homeSrc -cnotmatch 'ACTIVITY_COPY') 'Task 7: the Home markup holds the ActivityBody panel and no copy button or placeholder (the button is code-built)'
+Check ($homeSrc -cmatch "(?m)^\s*CopyFullOutputActivity\s*=\s*'Copy full output \(Activity\)'\s*$") 'the string CopyFullOutputActivity is exactly Copy full output (Activity)'
+Check ($t7Init -cmatch '\$copy = New-Object System\.Windows\.Controls\.Button' -and $t7Init -cmatch "\`$copy\.Name = 'ActivityCopyButton'" -and $t7Init -cmatch "SetResourceReference\(\[System\.Windows\.FrameworkElement\]::StyleProperty, 'FastLlm\.LinkButtonStyle'\)" -and $t7Init -cmatch 'SetName\(\$copy,\s*\[string\]\s*\$s\.CopyFullOutputActivity\)' -and $t7Init -cmatch "\`$Els\['ActivityCopyButton'\] = \`$copy") 'the header button is created in code, styled as the failure link, named from CopyFullOutputActivity and put in Els'
+Check ($t7Init -cmatch "FastLlmUiFluentActivityCopySlot -ceq 'Body'" -and $t7Init -cmatch "\`$Els\['ActivityBody'\]\.Children\.Insert\(0, \`$copy\)" -and $t7Init -cmatch "else \{ \`$Els\['ActivityExpander'\]\.Tag = \`$copy \}" -and $homeSrc -cmatch "FastLlmUiFluentActivityCopySlot = 'Tag'" -and $t7Init -cmatch 'HorizontalAlignment\]::Right') 'slot Tag puts the button in Expander.Tag, slot Body inserts it first in the ActivityBody panel, right-aligned'
+Check ($homeSrc -cmatch '<StackPanel x:Name="ActivityBody">\s*<TextBox x:Name="ActivityBox"' -and $homeSrc -cnotmatch 'x:Name="ActivityCopyButton"' -and $homeSrc -cnotmatch 'ACTIVITY_COPY') 'the Home markup holds the ActivityBody panel and no copy button or placeholder (the button is code-built)'
 $rowAst=[System.Management.Automation.Language.Parser]::ParseInput($shellSrc,[ref]$null,[ref]$null)
 $t7Rows=@($rowAst.FindAll({param($n) $n -is [System.Management.Automation.Language.HashtableAst] -and ($n.Extent.Text -cmatch "Name\s*=\s*'failureCopyLink'")},$true))
 $t7Second=@($t7Rows|Where-Object{$_.Extent.Text -cmatch "Element\s*=\s*'ActivityCopyButton'"})
-Check ($t7Rows.Count -eq 2 -and $t7Second.Count -eq 1 -and $t7Second[0].Extent.Text -cmatch "Mode\s*=\s*'Content'" -and $t7Second[0].Extent.Text -cmatch "Event\s*=\s*'LinkClicked'" -and $t7Second[0].Extent.Text -cmatch 'Also\s*=\s*\$true' -and $t7Rows[0].Extent.Text -cmatch "Element\s*=\s*'FailureCopyButton'" -and $t7Rows[0].Extent.Text -cnotmatch 'Also') 'Task 7: the binding table has the ActivityCopyButton row after FailureCopyButton, joining failureCopyLink with Also and LinkClicked'
+Check ($t7Rows.Count -eq 2 -and $t7Second.Count -eq 1 -and $t7Second[0].Extent.Text -cmatch "Mode\s*=\s*'Content'" -and $t7Second[0].Extent.Text -cmatch "Event\s*=\s*'LinkClicked'" -and $t7Second[0].Extent.Text -cmatch 'Also\s*=\s*\$true' -and $t7Rows[0].Extent.Text -cmatch "Element\s*=\s*'FailureCopyButton'" -and $t7Rows[0].Extent.Text -cnotmatch 'Also') 'the binding table has the ActivityCopyButton row after FailureCopyButton, joining failureCopyLink with Also and LinkClicked'
 $t7Style=[regex]::Match($shellSrc,'(?s)<Style x:Key="FastLlm\.ExpanderStyle".*?</Style>').Value
 $t7Hd=$t7Style.IndexOf('x:Name="Hd"');$t7Tg=$t7Style.IndexOf('Content="{TemplateBinding Tag}"');$t7Bd=$t7Style.IndexOf('x:Name="Body"')
-Check ($t7Hd -gt 0 -and $t7Tg -gt $t7Hd -and $t7Bd -gt $t7Tg -and $t7Style -cmatch 'Grid\.Column="1"[^>]*Content="\{TemplateBinding Tag\}"|x:Name="TagHost" Grid\.Column="1"') 'Task 7: the Expander style presents the Tag after the toggle and before the body (tab order toggle, copy, body)'
+Check ($t7Hd -gt 0 -and $t7Tg -gt $t7Hd -and $t7Bd -gt $t7Tg -and $t7Style -cmatch 'Grid\.Column="1"[^>]*Content="\{TemplateBinding Tag\}"|x:Name="TagHost" Grid\.Column="1"') 'the Expander style presents the Tag after the toggle and before the body (tab order toggle, copy, body)'
 # Plants: one change in the real Home or Shell text each; the matching check must fail. The pins above are read from named variables, so a plant re-evaluates the
 # one expression it is aimed at.
 function Test-T7Pin([string]$HomeText,[string]$ShellTextIn,[string]$Which){
@@ -1115,7 +1115,7 @@ function Test-T7Pin([string]$HomeText,[string]$ShellTextIn,[string]$Which){
         'name'{return ($in -cmatch 'SetName\(\$copy,\s*\[string\]\s*\$s\.CopyFullOutputActivity\)')}
     }
 }
-Check ((Test-T7Pin $homeSrc $shellSrc 'switch') -and (Test-T7Pin $homeSrc $shellSrc 'change') -and (Test-T7Pin $homeSrc $shellSrc 'wire') -and (Test-T7Pin $homeSrc $shellSrc 'tag') -and (Test-T7Pin $homeSrc $shellSrc 'name')) 'Task 7 plant helper: every aimed expression holds on the real text'
+Check ((Test-T7Pin $homeSrc $shellSrc 'switch') -and (Test-T7Pin $homeSrc $shellSrc 'change') -and (Test-T7Pin $homeSrc $shellSrc 'wire') -and (Test-T7Pin $homeSrc $shellSrc 'tag') -and (Test-T7Pin $homeSrc $shellSrc 'name')) 'Home pin plant helper: every aimed expression holds on the real text'
 Check (-not (Test-T7Pin $homeSrc.Replace("Set-FastLlmUiFluentPage -Id 'Models' -FocusNav","Set-FastLlmUiFluentPage -Id 'Models'") $shellSrc 'switch')) 'self-check: Home Switch without -FocusNav is flagged'
 Check (-not (Test-T7Pin $homeSrc.Replace("['ModelsModelBox']","['ModelsFolderBox']") $shellSrc 'change')) 'self-check: Home Change that focuses another box is flagged'
 Check (-not (Test-T7Pin $homeSrc.Replace('Invoke-FastLlmUiFluentHomeSwitch })','Invoke-FastLlmUiFluentHomeConnect })') $shellSrc 'wire')) 'self-check: a Switch click wired to another handler is flagged'
@@ -1135,13 +1135,13 @@ function Get-XamlRewriteFindings([string]$Text){
 $t7XamlFindings=@()
 foreach($uf in @(Get-ChildItem (Join-Path $root 'src') -Filter 'FastLlm.UiFluent*.ps1')){foreach($fnd in (Get-XamlRewriteFindings ([IO.File]::ReadAllText($uf.FullName)))){$t7XamlFindings+=($uf.Name+': '+$fnd.Substring(0,[Math]::Min(80,$fnd.Length)))}}
 foreach($fnd in $t7XamlFindings){Write-Host "FINDING: $fnd"}
-Check ($t7XamlFindings.Count -eq 0) 'Task 7: no UiFluent file rewrites registered XAML (no .Replace or -replace on a table value; every table entry is a constant here-string)'
+Check ($t7XamlFindings.Count -eq 0) 'no UiFluent file rewrites registered XAML (no .Replace or -replace on a table value; every table entry is a constant here-string)'
 Check ((Get-XamlRewriteFindings "`$script:FastLlmUiXaml['X'] = ([string] `$script:FastLlmUiXaml['X']).Replace('a','b')").Count -ge 1) 'self-check: a .Replace on a XAML table value is flagged'
 Check ((Get-XamlRewriteFindings "`$script:FastLlmUiXaml['X'] = (`$script:FastLlmUiXaml['X'] -replace 'a','b')").Count -ge 1) 'self-check: a -replace on a XAML table value is flagged'
 Check ((Get-XamlRewriteFindings "`$script:FastLlmUiXaml['X'] = `$markup").Count -eq 1) 'self-check: a table entry assigned a non-constant is flagged'
-# ===== end PR 3b: Home Switch/Change and Activity copy pins (Task 7) =====
+# ===== end Home Switch/Change and Activity copy pins =====
 
-# ===== PR 3b: the Models page pins (Task 6) =====
+# ===== The Models page pins =====
 $modelsPath=Join-Path $root 'src/FastLlm.UiFluentModels.ps1'
 $modelsText=[IO.File]::ReadAllText($modelsPath)
 $modelsAst=Get-FileAst $modelsPath
@@ -1364,9 +1364,9 @@ $script:storeState.throwComponents=$true
 $compBad=Get-FastLlmUiFluentComponentsListModel -Root 'C:\r' -File 'f'
 Check ($compBad.message -ceq 'The component list could not be read: inventory failed' -and @($compBad.rows).Count -eq 0) 'an unreadable component list gives the classic text'
 Check ((Get-FastLlmUiFluentComponentsListModel -RootError 'bad folder').message -ceq 'The component list could not be read: bad folder') 'an unusable folder shows the component list-read text'
-# ===== end PR 3b: the Models page pins (Task 6) =====
+# ===== end the Models page pins =====
 
-# ===== PR 3b review fix round 1: pins for the surviving mutants =====
+# ===== Pins for the surviving mutants =====
 $modelsLf=$modelsText.Replace("`r`n","`n")
 $homeLf=$homeSrc.Replace("`r`n","`n")
 function Get-FnAst([string]$Text,[string]$Name){
@@ -1375,7 +1375,7 @@ function Get-FnAst([string]$Text,[string]$Name){
 }
 function Test-InsideClause($Node,$Guard){ return ($Node.Extent.StartOffset -ge $Guard.Clauses[0].Item2.Extent.StartOffset -and $Node.Extent.EndOffset -le $Guard.Clauses[0].Item2.Extent.EndOffset) }
 
-# B1 and C-a: the picker function writes the message only in the on branch (the Switch button enabled), and stores SwitchWas from the button.
+# The picker function writes the message only in the on branch (the Switch button enabled), and stores SwitchWas from the button.
 function Get-PickerMessageFindings([string]$Text){
     $found=New-Object System.Collections.ArrayList
     $fn=Get-FnAst $Text 'Update-FastLlmUiFluentModelsPicker'
@@ -1398,12 +1398,12 @@ Check ($pmf.Count -eq 0) 'the picker writes the switch message only in its on br
 $msgLine="        # The picker's message is written only when the picker is computed: a switch-off edge (a successful Switch disables the button) must not wipe the request's result.`n        `$m['SwitchMessage'].Text = [string] `$picker.message`n"
 Check ($modelsLf.Contains($msgLine)) 'the message write and its comment are found in the real text (the plant below moves them)'
 $movedOut=$modelsLf.Replace($msgLine,'').Replace("    foreach (`$pickerItem in @(`$picker.items)) { `$null = `$list.Items.Add([string] `$pickerItem.text) }`n","    foreach (`$pickerItem in @(`$picker.items)) { `$null = `$list.Items.Add([string] `$pickerItem.text) }`n    `$m['SwitchMessage'].Text = [string] `$picker.message`n")
-Check ($movedOut -cne $modelsLf -and (Get-PickerMessageFindings $movedOut).Count -ge 1) 'mutation check: the message write moved out of the on branch is flagged (B1)'
-Check ((Get-PickerGuardFindings $movedOut $pickerWant).Count -ge 1) 'mutation check: the message write moved out of the guard fails the picker guard pin too (B1)'
+Check ($movedOut -cne $modelsLf -and (Get-PickerMessageFindings $movedOut).Count -ge 1) 'mutation check: the message write moved out of the on branch is flagged'
+Check ((Get-PickerGuardFindings $movedOut $pickerWant).Count -ge 1) 'mutation check: the message write moved out of the guard fails the picker guard pin too'
 Check ((Get-PickerMessageFindings $modelsLf.Replace("`$m['SwitchWas'] = `$enabled","`$null = `$enabled")).Count -ge 1) 'mutation check: SwitchWas not assigned is flagged (C-a)'
 Check ((Get-PickerMessageFindings $modelsLf.Replace("`$m['SwitchWas'] = `$enabled","`$m['SwitchWas'] = `$true")).Count -ge 1) 'mutation check: SwitchWas assigned a constant is flagged (C-a)'
 
-# B4: Enter wraps its body like Enter-FastLlmUiFluentConnect: one try, every call inside it, and a catch that shows the failure.
+# Enter wraps its body like Enter-FastLlmUiFluentConnect: one try, every call inside it, and a catch that shows the failure.
 function Get-EnterWrapFindings([string]$Text){
     $found=New-Object System.Collections.ArrayList
     $fn=Get-FnAst $Text 'Enter-FastLlmUiFluentModels'
@@ -1421,8 +1421,8 @@ function Get-EnterWrapFindings([string]$Text){
 $ewf=Get-EnterWrapFindings $modelsText
 foreach($f in $ewf){Write-Host "FINDING: $f"}
 Check ($ewf.Count -eq 0) 'Enter-FastLlmUiFluentModels runs its body in a try whose catch is ShowFailure (as Connect Enter does)'
-Check ((Get-EnterWrapFindings $modelsLf.Replace('    catch { ShowFailure $_.Exception.Message }','    catch { $null = $_ }')).Count -ge 1) 'mutation check: a catch that swallows the failure is flagged (B4)'
-Check ((Get-EnterWrapFindings $modelsLf.Replace("        Update-FastLlmUiFluentModelsPicker`n        Update-FastLlmUiFluentModels`n    }`n    catch { ShowFailure `$_.Exception.Message }","        Update-FastLlmUiFluentModels`n    }`n    catch { ShowFailure `$_.Exception.Message }`n    Update-FastLlmUiFluentModelsPicker")).Count -ge 1) 'mutation check: a call moved out of the try is flagged (B4)'
+Check ((Get-EnterWrapFindings $modelsLf.Replace('    catch { ShowFailure $_.Exception.Message }','    catch { $null = $_ }')).Count -ge 1) 'mutation check: a catch that swallows the failure is flagged'
+Check ((Get-EnterWrapFindings $modelsLf.Replace("        Update-FastLlmUiFluentModelsPicker`n        Update-FastLlmUiFluentModels`n    }`n    catch { ShowFailure `$_.Exception.Message }","        Update-FastLlmUiFluentModels`n    }`n    catch { ShowFailure `$_.Exception.Message }`n    Update-FastLlmUiFluentModelsPicker")).Count -ge 1) 'mutation check: a call moved out of the try is flagged'
 
 # C-b: the tick hook, transitively. Every file-level function reachable from Update-FastLlmUiFluentModels is scanned; the only way to the picker is the edge-guarded if
 # of the root itself (the picker is not entered by the walk: it is the one place the store is read).
@@ -1534,7 +1534,7 @@ Check ($rwf.Count -eq 0) 'the reason rows are Choose and the four inputs, and ea
 Check ((Get-ReasonWiringFindings $modelsLf.Replace("        @{ Element = 'ModelsBarBox';       Adapter = 'barBox';       Action = 'startInputs' }`n",'').Replace("Action = 'startInputs' },`n    )","Action = 'startInputs' }`n    )")).Count -ge 1) 'mutation check: the BAR box row dropped from the reason rows is flagged (C-f)'
 Check ((Get-ReasonWiringFindings $modelsLf.Replace("'background' { return [string] `$s.WhyBackgroundRun }","'background' { return [string] `$s.WhyNoPreview }").Replace("'no-preview' { return [string] `$s.WhyNoPreview }","'no-preview' { return [string] `$s.WhyBackgroundRun }")).Count -ge 1) 'mutation check: WhyNoPreview swapped with WhyBackgroundRun is flagged (C-f)'
 
-# B2: no fixed Width on a ComboBox, a TextBox or the context row in the Models markup (a fixed width clips at large text); a MinWidth is allowed.
+# No fixed Width on a ComboBox, a TextBox or the context row in the Models markup (a fixed width clips at large text); a MinWidth is allowed.
 function Get-FixedWidthFindings([string]$Xaml){
     $found=New-Object System.Collections.ArrayList
     $doc=New-Object System.Xml.XmlDocument; $doc.LoadXml($Xaml)
@@ -1551,24 +1551,24 @@ function Get-FixedWidthFindings([string]$Xaml){
 $fwf=Get-FixedWidthFindings $modelsXaml
 foreach($f in $fwf){Write-Host "FINDING: $f"}
 Check ($fwf.Count -eq 0) 'the Models markup has no fixed Width on a ComboBox, a TextBox or the context row (MinWidth 260 on the row and the BAR box)'
-Check ((Get-FixedWidthFindings $modelsXaml.Replace('<ComboBox x:Name="ModelsBarBox" HorizontalAlignment="Left" MinWidth="260"','<ComboBox x:Name="ModelsBarBox" HorizontalAlignment="Left" Width="260"')).Count -ge 1) 'mutation check: a fixed Width on the BAR box is flagged (B2)'
-Check ((Get-FixedWidthFindings $modelsXaml.Replace('<Grid x:Name="ModelsContextRow" HorizontalAlignment="Left" MinWidth="260">','<Grid x:Name="ModelsContextRow" HorizontalAlignment="Left" Width="260">')).Count -ge 1) 'mutation check: a fixed Width on the context row is flagged (B2)'
-Check ((Get-FixedWidthFindings $modelsXaml.Replace('<TextBox x:Name="ModelsFolderBox"','<TextBox Width="300" x:Name="ModelsFolderBox"')).Count -ge 1) 'mutation check: a fixed Width on a text box is flagged (B2)'
+Check ((Get-FixedWidthFindings $modelsXaml.Replace('<ComboBox x:Name="ModelsBarBox" HorizontalAlignment="Left" MinWidth="260"','<ComboBox x:Name="ModelsBarBox" HorizontalAlignment="Left" Width="260"')).Count -ge 1) 'mutation check: a fixed Width on the BAR box is flagged'
+Check ((Get-FixedWidthFindings $modelsXaml.Replace('<Grid x:Name="ModelsContextRow" HorizontalAlignment="Left" MinWidth="260">','<Grid x:Name="ModelsContextRow" HorizontalAlignment="Left" Width="260">')).Count -ge 1) 'mutation check: a fixed Width on the context row is flagged'
+Check ((Get-FixedWidthFindings $modelsXaml.Replace('<TextBox x:Name="ModelsFolderBox"','<TextBox Width="300" x:Name="ModelsFolderBox"')).Count -ge 1) 'mutation check: a fixed Width on a text box is flagged'
 # The switch list scrolls by pixel (CanContentScroll False): its multi-line rows scroll smoothly, every row is realized (so every row has a peer), and its
-# viewer's extent is in pixels, which the render harness's outside rule reads (CI round 1: item units made every row 'outside').
+# viewer's extent is in pixels, which the render harness's outside rule reads (on CI, item units made every row 'outside').
 function Test-SwitchListPixelScroll([string]$Xaml){ return ([regex]::Match($Xaml,'<ListBox x:Name="ModelsSwitchList"[^>]*>').Value -cmatch 'ScrollViewer\.CanContentScroll="False"') }
 Check (Test-SwitchListPixelScroll $modelsXaml) 'the Models switch list scrolls by pixel (ScrollViewer.CanContentScroll False)'
 Check (-not (Test-SwitchListPixelScroll $modelsXaml.Replace(' ScrollViewer.CanContentScroll="False"',''))) 'mutation check: a switch list that scrolls by item is flagged'
-# The leftover button's caption wraps inside the button at large text (CI round 1: clipped at text 2.25 in the 640 wide shell).
+# The leftover button's caption wraps inside the button at large text (on CI it clipped at text 2.25 in the 640 wide shell).
 function Test-LeftoverCaptionWraps([string]$Text){
     return ($Text -cmatch '\$leftoverCaption = New-Object System\.Windows\.Controls\.AccessText' -and $Text -cmatch '\$leftoverCaption\.TextWrapping = \[System\.Windows\.TextWrapping\]::Wrap' -and $Text -cmatch "\`$Els\['ModelsLeftoverButton'\]\.Content = \`$leftoverCaption" -and $Text -cmatch "AutomationProperties\]::SetName\(\`$Els\['ModelsLeftoverButton'\], \[string\] \`$t\.RemoveLeftovers\)")
 }
 $modelsFileText=[IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.UiFluentModels.ps1'))
 Check (Test-LeftoverCaptionWraps $modelsFileText) 'the leftover button caption is a wrapping AccessText'
 Check (-not (Test-LeftoverCaptionWraps $modelsFileText.Replace('$leftoverCaption.TextWrapping = [System.Windows.TextWrapping]::Wrap','$leftoverCaption.TextWrapping = [System.Windows.TextWrapping]::NoWrap'))) 'mutation check: a leftover caption that does not wrap is flagged'
-Check (-not (Test-LeftoverCaptionWraps $modelsFileText.Replace("[System.Windows.Automation.AutomationProperties]::SetName(`$Els['ModelsLeftoverButton'], [string] `$t.RemoveLeftovers)",''))) 'mutation check: a leftover button with AccessText content and no explicit name (an unnamed button, CI round 2) is flagged'
+Check (-not (Test-LeftoverCaptionWraps $modelsFileText.Replace("[System.Windows.Automation.AutomationProperties]::SetName(`$Els['ModelsLeftoverButton'], [string] `$t.RemoveLeftovers)",''))) 'mutation check: a leftover button with AccessText content and no explicit name (an unnamed button) is flagged'
 
-# B3: Home Change never loses the keyboard focus: a disabled or missing model box, or a box that still cannot take the focus, falls back to the Models pane item.
+# Home Change never loses the keyboard focus: a disabled or missing model box, or a box that still cannot take the focus, falls back to the Models pane item.
 function Get-ChangeFallbackFindings([string]$Text){
     $found=New-Object System.Collections.ArrayList
     $fn=Get-FnAst $Text 'Invoke-FastLlmUiFluentHomeChange'
@@ -1582,9 +1582,9 @@ function Get-ChangeFallbackFindings([string]$Text){
 $cff=Get-ChangeFallbackFindings $homeSrc
 foreach($f in $cff){Write-Host "FINDING: $f"}
 Check ($cff.Count -eq 0) 'Home Change falls back to the NavModels pane item when the model box is disabled or cannot take the focus'
-Check ((Get-ChangeFallbackFindings $homeLf.Replace("        if (`$null -ne `$nav) { `$null = `$nav.Focus() }`n        return`n","        return`n")).Count -ge 1) 'mutation check: Change without the disabled-box fallback is flagged (B3)'
-Check ((Get-ChangeFallbackFindings $homeLf.Replace('$focusLater = { if (-not [bool] $box.Focus() -and $null -ne $nav) { $null = $nav.Focus() } }.GetNewClosure()','$focusLater = { $null = $box.Focus() }.GetNewClosure()')).Count -ge 1) 'mutation check: Change without the deferred fallback is flagged (B3)'
-Check ((Get-ChangeFallbackFindings $homeLf.Replace('if ($null -eq $box -or -not [bool] $box.IsEnabled) {','if ($null -eq $box) {')).Count -ge 1) 'mutation check: Change that ignores a disabled box is flagged (B3)'
+Check ((Get-ChangeFallbackFindings $homeLf.Replace("        if (`$null -ne `$nav) { `$null = `$nav.Focus() }`n        return`n","        return`n")).Count -ge 1) 'mutation check: Change without the disabled-box fallback is flagged'
+Check ((Get-ChangeFallbackFindings $homeLf.Replace('$focusLater = { if (-not [bool] $box.Focus() -and $null -ne $nav) { $null = $nav.Focus() } }.GetNewClosure()','$focusLater = { $null = $box.Focus() }.GetNewClosure()')).Count -ge 1) 'mutation check: Change without the deferred fallback is flagged'
+Check ((Get-ChangeFallbackFindings $homeLf.Replace('if ($null -eq $box -or -not [bool] $box.IsEnabled) {','if ($null -eq $box) {')).Count -ge 1) 'mutation check: Change that ignores a disabled box is flagged'
 # D: the render harness hosts every page the way the Window hands text down. The shell Window's FontFamily, FontSize and Foreground resources and the host's three
 # SetResourceReference calls must name the same resources, so the two cannot drift (read as text: the harness needs WPF to run, this pin does not).
 function Get-HostTextFindings([string]$ShellMarkup,[string]$HarnessText){
@@ -1616,7 +1616,7 @@ Check ((Get-HostTextFindings $shellText $harnessText.Replace("FontFamilyProperty
 Check ((Get-HostTextFindings $shellText $harnessText.Replace("ForegroundProperty, 'FastLlm.TextPrimaryBrush')","ForegroundProperty, 'FastLlm.TextSecondaryBrush')")).Count -ge 1) 'mutation check: a harness host colour resource that differs from the Window is flagged (D)'
 Check ((Get-HostTextFindings $shellText $harnessText.Replace("    `$sv.SetResourceReference([System.Windows.Documents.TextElement]::FontSizeProperty, 'FastLlm.BodySize')`n","").Replace("    `$sv.SetResourceReference([System.Windows.Documents.TextElement]::FontSizeProperty, 'FastLlm.BodySize')`r`n","")).Count -ge 1) 'mutation check: a harness host without the size reference is flagged (D)'
 Check ((Get-HostTextFindings $shellText.Replace('FontSize="{DynamicResource FastLlm.BodySize}"','FontSize="14"') $harnessText).Count -ge 1) 'mutation check: a Window with a literal font size is flagged (D)'
-# ===== end PR 3b review fix round 1 =====
+# ===== end pins for the surviving mutants =====
 
 # ===== The approved fluent strings of the Models and Tools pages and the number boxes, exact text =====
 # The approved wording, written out here as literals (never read back from the table), so a one-character change to any of them fails on macOS.
@@ -1661,12 +1661,12 @@ function Get-ApprovedStringFindings([string]$Text){
 $homeStringsText=[IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.UiFluentHome.ps1'))
 $asf=@(Get-ApprovedStringFindings $homeStringsText)
 foreach($x in $asf){Write-Host "FINDING: $x"}
-Check ($asf.Count -eq 0) 'every new 3b user-visible fluent string (3 headings, Remove {0}, Increase/Decrease, Copy full output (Activity), the greyed reasons) is exactly its approved text'
-Check (@(Get-ApprovedStringFindings $homeStringsText.Replace("'Available when the background run has ended'","'Available when the background run has finished'")).Count -ge 1) 'mutation check (lead F3): WhyBackgroundRun "has ended" changed to "has finished" is flagged'
-Check (@(Get-ApprovedStringFindings $homeStringsText.Replace("'Remove {0}'","'Remove'")).Count -ge 1) 'mutation check (lead F9): RemoveFormat "Remove {0}" changed to "Remove" is flagged'
+Check ($asf.Count -eq 0) 'every new Models, Tools and number-box user-visible fluent string (3 headings, Remove {0}, Increase/Decrease, Copy full output (Activity), the greyed reasons) is exactly its approved text'
+Check (@(Get-ApprovedStringFindings $homeStringsText.Replace("'Available when the background run has ended'","'Available when the background run has finished'")).Count -ge 1) 'mutation check: WhyBackgroundRun "has ended" changed to "has finished" is flagged'
+Check (@(Get-ApprovedStringFindings $homeStringsText.Replace("'Remove {0}'","'Remove'")).Count -ge 1) 'mutation check: RemoveFormat "Remove {0}" changed to "Remove" is flagged'
 Check (@(Get-ApprovedStringFindings $homeStringsText.Replace("'Engine components'","'Engine component'")).Count -ge 1) 'mutation check: a one-character change to a heading is flagged'
 Check (@(Get-ApprovedStringFindings $homeStringsText.Replace("    SpinDown             = 'Decrease'`n",'')).Count -ge 1 -or @(Get-ApprovedStringFindings $homeStringsText.Replace("    SpinDown             = 'Decrease'`r`n",'')).Count -ge 1) 'mutation check: a missing approved key is flagged'
-# ===== end PR 3b: approved strings =====
+# ===== end approved strings (Models and Tools pages, number boxes) =====
 
 # ===== The approved fluent strings of the Settings page and its save prompt, exact text (the same rule as above) =====
 $approvedStrings3c=[ordered]@{
@@ -1688,11 +1688,11 @@ function Get-Approved3cStringFindings([string]$Text){
 }
 $as3c=@(Get-Approved3cStringFindings $homeStringsText)
 foreach($x in $as3c){Write-Host "FINDING: $x"}
-Check ($as3c.Count -eq 0) 'every new 3c user-visible fluent string (Server, Starting, Components and updates, Discard, Save your changes?, Don''t save) is exactly its approved text'
+Check ($as3c.Count -eq 0) 'every new Settings-page user-visible fluent string (Server, Starting, Components and updates, Discard, Save your changes?, Don''t save) is exactly its approved text'
 Check (@(Get-Approved3cStringFindings $homeStringsText.Replace("'Save your changes?'","'Save your changes'")).Count -ge 1) 'mutation check: the save prompt text changed by one character is flagged'
 Check (@(Get-Approved3cStringFindings $homeStringsText.Replace('"Don''t save"','"Do not save"')).Count -ge 1) 'mutation check: the Don''t save caption reworded is flagged'
 Check (@(Get-Approved3cStringFindings $homeStringsText.Replace("'Components and updates'","'Components & updates'")).Count -ge 1) 'mutation check: a heading reworded is flagged'
-# ===== end PR 3c: approved strings =====
+# ===== end approved strings (Settings page) =====
 
 # ===== The box captions, exact text (the same rule as above) =====
 $approvedStrings4a=[ordered]@{ BoxOK = 'OK'; BoxCancel = 'Cancel'; BoxYes = 'Yes'; BoxNo = 'No' }
@@ -1710,9 +1710,9 @@ foreach($x in $as4a){Write-Host "FINDING: $x"}
 Check ($as4a.Count -eq 0) 'the four box captions (OK, Cancel, Yes, No) are exactly their approved text'
 Check (@(Get-Approved4aStringFindings ($homeStringsText -replace "BoxNo(\s*)= 'No'","BoxNo`$1= 'no'")).Count -ge 1) 'mutation check: a box caption with a changed case is flagged'
 Check (@(Get-Approved4aStringFindings ($homeStringsText -replace "BoxYes(\s*)= 'Yes'","BoxYes`$1= 'Yes '")).Count -ge 1) 'mutation check: a box caption with a trailing space is flagged'
-# ===== end PR 4a: approved strings =====
+# ===== end approved strings (box captions) =====
 
-# ===== PR 4a: dialog body controls follow the theme (4b review: a light native box in dark is the section 6 anti-goal) =====
+# ===== Dialog body controls follow the theme (never a light native box in a dark window) =====
 function Get-DialogThemeFindings([string]$Text){
     $f=New-Object System.Collections.ArrayList
     $ast=[System.Management.Automation.Language.Parser]::ParseInput($Text,[ref]$null,[ref]$null)
@@ -1732,11 +1732,11 @@ foreach($x in $dtf){Write-Host "FINDING: $x"}
 Check ($dtf.Count -eq 0) 'the dialog read box takes the theme brushes and the driver guidance device list takes the Fluent ComboBox style'
 Check (@(Get-DialogThemeFindings $dlgThemeText.Replace("BackgroundProperty, 'FastLlm.CardBrush'","BackgroundProperty, 'FastLlm.LayerBrush'")).Count -ge 1) 'mutation check: a read box with another background is flagged'
 Check (@(Get-DialogThemeFindings $dlgThemeText.Replace("`$devices.SetResourceReference([System.Windows.FrameworkElement]::StyleProperty, 'FastLlm.ComboBoxStyle')",'')).Count -ge 1) 'mutation check: a device list without the Fluent style is flagged'
-# ===== end PR 4a: dialog theme =====
+# ===== end dialog theme =====
 
 
-# ===== PR 3c: Settings pins (Task 2) =====
-# Written RED before the page: the pins that read src/FastLlm.UiFluentSettings.ps1 fail until the page exists (Task 4). Every pin also runs against an
+# ===== Settings pins =====
+# Written RED before the page: the pins that read src/FastLlm.UiFluentSettings.ps1 fail until the page exists. Every pin also runs against an
 # embedded, well formed sample (or the real shell, Home and Form text) with planted mutations, so the pin itself is proven to flag each mutant on every platform.
 $LA='System.Management.Automation.Language'
 function ConvertTo-PinAst([string]$Text){ return [System.Management.Automation.Language.Parser]::ParseInput($Text,[ref]$null,[ref]$null) }
@@ -2028,7 +2028,7 @@ if($mapFrom -and $mapTo -and $mapBox){
     }
 }
 
-# ---- (3) The text drift pin, extended from 3b's: constants, templates, Items.Add arguments, and a +[string][char]0x2026 concatenation as that character ----
+# ---- (3) The text drift pin, extended from the Models page's: constants, templates, Items.Add arguments, and a +[string][char]0x2026 concatenation as that character ----
 $settingsAst=ConvertTo-PinAst $settingsText
 $settingsTextAssign=@($settingsAst.FindAll({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$script:FastLlmUiFluentSettingsText'},$true))
 Check ($settingsTextAssign.Count -eq 1) 'the Settings text table is assigned exactly once'
@@ -2318,7 +2318,7 @@ Check ((Get-KeyClickFindings $keyClickGood.Replace('keyTouched = $true','keyTouc
 $keyClickReal=Get-KeyClickFindings $settingsText
 foreach($f in $keyClickReal){Write-Host "FINDING: $f"}
 Check ($settingsText -ne '' -and $keyClickReal.Count -eq 0) 'the Settings key box click sets keyTouched and clears IsThreeState'
-# ---- PR 3c review fix: Settings save prompt, close and Save structure pins (AST on the real page text, each with a text mutant) ----
+# ---- Settings save prompt, close and Save structure pins (AST on the real page text, each with a text mutant) ----
 function Get-SettingsFlowFindings([string]$Text){
     $found=New-Object System.Collections.ArrayList
     $a=ConvertTo-PinAst $Text
@@ -2344,7 +2344,7 @@ function Get-SettingsFlowFindings([string]$Text){
     $prompt=@(& $fnOf 'Show-FastLlmUiFluentSavePrompt')
     if($prompt.Count -ne 1){[void]$found.Add('Show-FastLlmUiFluentSavePrompt is not defined exactly once')}
     else{
-        # 4b: the prompt is on the dialog host: Enter and Escape are the Enter and Escape targets of its one dialog call (the host focuses the Enter target first).
+        # The prompt is on the dialog host: Enter and Escape are the Enter and Escape targets of its one dialog call (the host focuses the Enter target first).
         $dlgCalls=@($prompt[0].FindAll({param($n) & $isCall $n 'New-FastLlmUiFluentDialog'},$true))
         if($dlgCalls.Count -ne 1){[void]$found.Add('the prompt does not build exactly one host dialog')}
         else{
@@ -2405,11 +2405,11 @@ $flowPlants=[ordered]@{
     'the tray never made unavailable'=$settingsText.Replace("    SetTrayMenuAvailable `$false`n",'')
 }
 foreach($k in $flowPlants.Keys){ Check ($flowPlants[$k] -cne $settingsText -and (Get-SettingsFlowFindings $flowPlants[$k]).Count -ge 1) "mutation check: the Settings flow pin flags: $k" }
-# ===== end PR 3c: Settings pins (Task 2) =====
+# ===== end Settings pins =====
 
 
 
-# ===== PR 4a: the dialog host and the fluent message box (Tasks 2 and 3) =====
+# ===== The dialog host and the fluent message box =====
 # Every pin reads src/FastLlm.UiFluentDialogs.ps1 (AST and the registered markup) and runs again on planted mutants, so each is proven on every platform.
 $dlgText=Get-OptionalText 'src/FastLlm.UiFluentDialogs.ps1'
 $dlgHome=Get-OptionalText 'src/FastLlm.UiFluentHome.ps1'
@@ -2476,7 +2476,7 @@ function Get-DlgFindings([string]$Text){
             if($h -cnotmatch 'FocusedElement' -or $h -cnotmatch '-is \[System.Windows.Controls.Button\]'){[void]$f.Add('the key handler lets Enter override a focused button')}
             # Enter on a focused button presses that button through the dialog (a footer button answers its own id; any other gets its Click), never left to the
             # Button's own AcceptsReturn handling (CI-proof: initial focus is on a footer button).
-            # An open drop-down list takes Escape itself: the Escape branch returns, before it handles the key, for a ComboBoxItem and for an open ComboBox (R6).
+            # An open drop-down list takes Escape itself: the Escape branch returns, before it handles the key, for a ComboBoxItem and for an open ComboBox.
             $escAt=$h.IndexOf('Key]::Escape',[StringComparison]::Ordinal)
             $escHandled=$h.IndexOf('$e.Handled = $true',[Math]::Max($escAt,0),[StringComparison]::Ordinal)
             $itemAt=$h.IndexOf('if ($focused -is [System.Windows.Controls.ComboBoxItem]) { return }',[StringComparison]::Ordinal)
@@ -2489,7 +2489,7 @@ function Get-DlgFindings([string]$Text){
         if($closing.Count -ne 1){[void]$f.Add('the dialog Window has no single Closing handler')}
         else{
             $c=$closing[0].Extent.Text
-            # Once an answer is set (a button, or the key plan) the close goes through: the early return is the first thing the handler does (R8).
+            # Once an answer is set (a button, or the key plan) the close goes through: the early return is the first thing the handler does.
             $earlyAt=$c.IndexOf("if ([string] `$state['Result'] -cne '') { return }",[StringComparison]::Ordinal)
             $cancelAt=$c.IndexOf('$e.Cancel = $true',[StringComparison]::Ordinal)
             if($earlyAt -lt 0 -or ($cancelAt -ge 0 -and $earlyAt -gt $cancelAt)){[void]$f.Add('the Closing handler does not let a close through once the dialog has an answer')}
@@ -2503,10 +2503,10 @@ function Get-DlgFindings([string]$Text){
         if($loaded.Count -ne 1){[void]$f.Add('the first focus is not set on the target in Loaded')}
         if($new.Extent.Text.IndexOf('@($Enter, $Escape)',[StringComparison]::Ordinal) -lt 0){[void]$f.Add('the first focus target is not chosen from Enter, then Escape')}
         if($new.Extent.Text.IndexOf('$win.Tag = $result',[StringComparison]::Ordinal) -lt 0){[void]$f.Add('the dialog Window.Tag is not the returned table (the test answerer reads it)')}
-        # The owner's resources (the styles and the live theme dictionary) are merged into the dialog, so it follows the theme (R9).
+        # The owner's resources (the styles and the live theme dictionary) are merged into the dialog, so it follows the theme.
         $merge=@($inv|Where-Object{$_.Member.Extent.Text -ceq 'Add' -and $_.Expression.Extent.Text -ceq '$win.Resources.MergedDictionaries' -and @($_.Arguments).Count -eq 1 -and $_.Arguments[0].Extent.Text -ceq '$ownerWindow.Resources'})
         if($merge.Count -ne 1){[void]$f.Add('the owner resources are not merged into the dialog')}
-        # A hidden owner is recorded for Show (its handle), only when the owner exists and is not visible (R5).
+        # A hidden owner is recorded for Show (its handle), only when the owner exists and is not visible.
         if($new.Extent.Text.IndexOf('if ($null -ne $ownerWindow -and -not [bool] $ownerWindow.IsVisible) {',[StringComparison]::Ordinal) -lt 0){[void]$f.Add('the hidden owner is not recorded only for a hidden owner')}
         if($new.Extent.Text.IndexOf('HiddenOwner = $hiddenOwner }',[StringComparison]::Ordinal) -lt 0){[void]$f.Add('the dialog table does not carry the hidden owner handle')}
         # Ownership: the Owner is set only inside an if whose condition reads IsVisible (a hidden owner is never set).
@@ -2521,7 +2521,7 @@ function Get-DlgFindings([string]$Text){
     # --- the dialog is shown modally and answers its id ---
     $show=Get-DlgFn $Text 'Show-FastLlmUiFluentDialog'
     if($null -eq $show -or @($show.FindAll({param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'ShowDialog'},$true)).Count -ne 1){[void]$f.Add('Show-FastLlmUiFluentDialog does not call ShowDialog once')}
-    # A hidden owner is disabled by handle before ShowDialog and enabled again in a finally (R5): a system box disables its owner even when it is in the tray.
+    # A hidden owner is disabled by handle before ShowDialog and enabled again in a finally: a system box disables its owner even when it is in the tray.
     if($null -ne $show){
         $tries=@($show.FindAll({param($n) $n -is [System.Management.Automation.Language.TryStatementAst]},$true))
         if($tries.Count -ne 1 -or $null -eq $tries[0].Finally -or $tries[0].Finally.Extent.Text -cnotmatch [regex]::Escape('SetWindowEnabled($hiddenOwner, $true)')){[void]$f.Add('the hidden owner is not enabled again in a finally')}
@@ -2530,7 +2530,7 @@ function Get-DlgFindings([string]$Text){
         $tryAt=$show.Extent.Text.IndexOf('try {',[StringComparison]::Ordinal)
         if($offAt -lt 0 -or $tryAt -lt 0 -or $offAt -gt $tryAt){[void]$f.Add('the hidden owner is not disabled before ShowDialog')}
     }
-    # --- the icon table has a row for every name of every MessageBoxIcon value, with the glyph and help of that value's canonical row (R4, R10) ---
+    # --- the icon table has a row for every name of every MessageBoxIcon value, with the glyph and help of that value's canonical row ---
     $im=[regex]::Match($Text,"(?s)\`$script:FastLlmUiFluentDialogIcons = @\{(.*?)\r?\n\}")
     if(-not $im.Success){[void]$f.Add('the icon table is missing')}
     else{
@@ -2546,7 +2546,7 @@ function Get-DlgFindings([string]$Text){
     # --- the icon is a decorative text block ---
     $icon=Get-DlgFn $Text 'Set-FastLlmUiFluentDialogIcon'
     if($null -eq $icon -or $icon.Extent.Text -cnotmatch 'New-Object Bitworks\.FastLlm\.DecorativeTextBlock'){[void]$f.Add('the icon is not a DecorativeTextBlock')}
-    # --- the DialogResult conversion (D1 a: an enum value, never a string) ---
+    # --- the DialogResult conversion (an enum value, never a string) ---
     $conv=Get-DlgFn $Text 'ConvertTo-FastLlmUiFluentDialogResult'
     if($null -eq $conv){[void]$f.Add('ConvertTo-FastLlmUiFluentDialogResult is not defined exactly once')}
     else{
@@ -2604,7 +2604,7 @@ $dlgPlants=[ordered]@{
     'the Window.Tag dropped'=Edit-DlgPlant '$win.Tag = $result' '$null = $result'
     'a hidden owner set as owner'=Edit-DlgPlant 'if ($null -ne $ownerWindow -and [bool] $ownerWindow.IsVisible)' 'if ($null -ne $ownerWindow)'
     'an icon that is a plain TextBlock'=Edit-DlgPlant 'New-Object Bitworks.FastLlm.DecorativeTextBlock' 'New-Object System.Windows.Controls.TextBlock'
-    'the box answering the string (D1 a)'=Edit-DlgPlant '[System.Enum]::Parse([System.Windows.Forms.DialogResult], [string] $name)' '[string] $name'
+    'the box answering the string'=Edit-DlgPlant '[System.Enum]::Parse([System.Windows.Forms.DialogResult], [string] $name)' '[string] $name'
     'the box returning the raw id'=Edit-DlgPlant 'return (ConvertTo-FastLlmUiFluentDialogResult -Id $answer)' 'return $answer'
     'the key plan called without the default button'=Edit-DlgPlant '-Buttons $Buttons -DefaultButton $DefaultButton' '-Buttons $Buttons'
     'Enter taken from the Escape answer'=Edit-DlgPlant "-Enter ([string] `$plan['enter'])" "-Enter ([string] `$plan['escape'])"
@@ -2612,24 +2612,24 @@ $dlgPlants=[ordered]@{
     'the box owner dropped'=Edit-DlgPlant "-CloseEnabled ([bool] `$plan['closeEnabled']) -Owner `$Owner" "-CloseEnabled ([bool] `$plan['closeEnabled'])"
     'a caption string not read (BoxNo)'=Edit-DlgPlant '[string] $s.BoxNo' "'No'"
     'a result table that maps Yes to No'=Edit-DlgPlant "Yes = 'Yes'" "Yes = 'No'"
-    'the Closing early return deleted (R8)'=Edit-DlgPlant "        if ([string] `$state['Result'] -cne '') { return }`n        if ([bool] `$state['CloseEnabled'])" "        if ([bool] `$state['CloseEnabled'])"
-    'the owner resources merge deleted (R9)'=Edit-DlgPlant '        $win.Resources.MergedDictionaries.Add($ownerWindow.Resources)' '        $null = $ownerWindow'
-    'the Asterisk icon row dropped (R4, R10)'=Edit-DlgPlant "    Asterisk    = @{ Glyph = 0xE946; Help = 'Information' }`n" ''
-    'the Exclamation icon row dropped (R4, R10)'=Edit-DlgPlant "    Exclamation = @{ Glyph = 0xE7BA; Help = 'Warning' }`n" ''
-    'the Hand icon row dropped (R4, R10)'=Edit-DlgPlant "    Hand        = @{ Glyph = 0xEA39; Help = '' }`n" ''
-    'the Stop icon row dropped (R4, R10)'=Edit-DlgPlant "    Stop        = @{ Glyph = 0xEA39; Help = '' }`n" ''
-    'the Asterisk icon row with another glyph (R4, R10)'=Edit-DlgPlant "    Asterisk    = @{ Glyph = 0xE946;" "    Asterisk    = @{ Glyph = 0xE947;"
-    'the hidden owner never disabled (R5)'=Edit-DlgPlant '        $null = [Bitworks.FastLlm.FluentWindowNative]::SetWindowEnabled($hiddenOwner, $false)' '        $null = $hiddenOwner'
-    'the hidden owner never enabled again (R5)'=Edit-DlgPlant '    finally { if ($disabled) { $null = [Bitworks.FastLlm.FluentWindowNative]::SetWindowEnabled($hiddenOwner, $true) } }' '    finally { }'
-    'the hidden owner enabled after the try, not in a finally (R5)'=Edit-DlgPlant "    try { `$null = `$Dialog['Window'].ShowDialog() }`n    finally { if (`$disabled) { `$null = [Bitworks.FastLlm.FluentWindowNative]::SetWindowEnabled(`$hiddenOwner, `$true) } }" "    try { `$null = `$Dialog['Window'].ShowDialog() }`n    finally { }`n    if (`$disabled) { `$null = [Bitworks.FastLlm.FluentWindowNative]::SetWindowEnabled(`$hiddenOwner, `$true) }"
-    'the hidden owner handle taken for a shown owner too (R5)'=Edit-DlgPlant 'if ($null -ne $ownerWindow -and -not [bool] $ownerWindow.IsVisible) {' 'if ($null -ne $ownerWindow) {'
-    'the hidden owner handle not carried (R5)'=Edit-DlgPlant '; HiddenOwner = $hiddenOwner }' ' }'
-    'Escape answering with an open drop-down item (R6)'=Edit-DlgPlant '            if ($focused -is [System.Windows.Controls.ComboBoxItem]) { return }' '            $null = $focused'
-    'Escape answering with an open ComboBox (R6)'=Edit-DlgPlant '            if ($focused -is [System.Windows.Controls.ComboBox] -and [bool] $focused.IsDropDownOpen) { return }' '            $null = $focused'
+    'the Closing early return deleted'=Edit-DlgPlant "        if ([string] `$state['Result'] -cne '') { return }`n        if ([bool] `$state['CloseEnabled'])" "        if ([bool] `$state['CloseEnabled'])"
+    'the owner resources merge deleted'=Edit-DlgPlant '        $win.Resources.MergedDictionaries.Add($ownerWindow.Resources)' '        $null = $ownerWindow'
+    'the Asterisk icon row dropped'=Edit-DlgPlant "    Asterisk    = @{ Glyph = 0xE946; Help = 'Information' }`n" ''
+    'the Exclamation icon row dropped'=Edit-DlgPlant "    Exclamation = @{ Glyph = 0xE7BA; Help = 'Warning' }`n" ''
+    'the Hand icon row dropped'=Edit-DlgPlant "    Hand        = @{ Glyph = 0xEA39; Help = '' }`n" ''
+    'the Stop icon row dropped'=Edit-DlgPlant "    Stop        = @{ Glyph = 0xEA39; Help = '' }`n" ''
+    'the Asterisk icon row with another glyph'=Edit-DlgPlant "    Asterisk    = @{ Glyph = 0xE946;" "    Asterisk    = @{ Glyph = 0xE947;"
+    'the hidden owner never disabled'=Edit-DlgPlant '        $null = [Bitworks.FastLlm.FluentWindowNative]::SetWindowEnabled($hiddenOwner, $false)' '        $null = $hiddenOwner'
+    'the hidden owner never enabled again'=Edit-DlgPlant '    finally { if ($disabled) { $null = [Bitworks.FastLlm.FluentWindowNative]::SetWindowEnabled($hiddenOwner, $true) } }' '    finally { }'
+    'the hidden owner enabled after the try, not in a finally'=Edit-DlgPlant "    try { `$null = `$Dialog['Window'].ShowDialog() }`n    finally { if (`$disabled) { `$null = [Bitworks.FastLlm.FluentWindowNative]::SetWindowEnabled(`$hiddenOwner, `$true) } }" "    try { `$null = `$Dialog['Window'].ShowDialog() }`n    finally { }`n    if (`$disabled) { `$null = [Bitworks.FastLlm.FluentWindowNative]::SetWindowEnabled(`$hiddenOwner, `$true) }"
+    'the hidden owner handle taken for a shown owner too'=Edit-DlgPlant 'if ($null -ne $ownerWindow -and -not [bool] $ownerWindow.IsVisible) {' 'if ($null -ne $ownerWindow) {'
+    'the hidden owner handle not carried'=Edit-DlgPlant '; HiddenOwner = $hiddenOwner }' ' }'
+    'Escape answering with an open drop-down item'=Edit-DlgPlant '            if ($focused -is [System.Windows.Controls.ComboBoxItem]) { return }' '            $null = $focused'
+    'Escape answering with an open ComboBox'=Edit-DlgPlant '            if ($focused -is [System.Windows.Controls.ComboBox] -and [bool] $focused.IsDropDownOpen) { return }' '            $null = $focused'
 }
 foreach($k in $dlgPlants.Keys){ Check ($dlgPlants[$k] -cne $dlgText -and (Get-DlgFindings $dlgPlants[$k]).Count -ge 1) "mutation check: the dialog host pin flags: $k" }
 
-# The four box captions are in the string table (D3), equal to what Windows shows in English; the box reads them from the table.
+# The four box captions are in the string table, equal to what Windows shows in English; the box reads them from the table.
 foreach($pair in @(@('BoxOK','OK'),@('BoxCancel','Cancel'),@('BoxYes','Yes'),@('BoxNo','No'))){
     Check ([regex]::IsMatch($dlgHome,"(?m)^\s+$($pair[0])\s*=\s*'$($pair[1])'\s*$")) "the string table has $($pair[0]) = '$($pair[1])'"
 }
@@ -2647,10 +2647,10 @@ foreach($id in ($dlgIds|Select-Object -Unique)){
 }
 Check ($script:FastLlmUiFluentDialogResultNames.Count -eq 4) 'the result table has exactly four rows'
 Check ($script:FastLlmUiXaml.ContainsKey('FastLlm.Dialog') -and [string]$script:FastLlmUiXaml['FastLlm.Dialog'] -ceq (Get-DlgXaml $dlgText)) 'the registered dialog markup is the constant here-string of the file'
-# ===== end PR 4a: the dialog host and the fluent message box (Tasks 2 and 3) =====
+# ===== end the dialog host and the fluent message box =====
 
 
-# ===== PR 4a Task 4: the classic seam (D1 = A: explicit named entries) =====
+# ===== The classic seam (explicit named entries) =====
 # Every message box the reachable classic orchestration opens goes through ShowUiMessageBox, which hands it to $script:uiDialogView['MessageBox'] when the Fluent
 # shell has set that table (and is exactly MessageBox.Show's six-argument owner overload otherwise); the two custom dialogs dispatch on their own first line.
 $seamUiText=Get-NormalizedText $path
@@ -2753,16 +2753,16 @@ $dispPlants=[ordered]@{
 Check ((Get-DispatchFindings $seamUiText $seamShellText).Count -eq 0) 'control: the unmutated window script and shell texts give no dispatch findings'
 foreach($k in $dispPlants.Keys){ Check (($dispPlants[$k][0] -cne $seamUiText) -or ($dispPlants[$k][1] -cne $seamShellText)) "the dispatch plant changes the text: $k" }
 foreach($k in $dispPlants.Keys){ Check ((Get-DispatchFindings $dispPlants[$k][0] $dispPlants[$k][1]).Count -ge 1) "mutation check: the dispatch pin flags: $k" }
-# ===== end PR 4a Task 4 =====
+# ===== end the classic seam =====
 
-# ===== PR 4a Task 5: side result and driver guidance (builder D) =====
+# ===== Side result and driver guidance =====
 # The text table is copied from the two classic functions (drift pin), the key targets are the classic ones (side result: Close answers Enter and Escape;
 # driver guidance: Escape only, no Enter target), and each runs again on a planted mutant.
 $sdText=Get-OptionalText 'src/FastLlm.UiFluentDialogs.ps1'
 $sdTextAssign=@((ConvertTo-PinAst $sdText).FindAll({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$script:FastLlmUiFluentDialogText'},$true))
 Check ($sdTextAssign.Count -eq 1) 'the dialog text table is assigned exactly once'
 $sdTable=& ([scriptblock]::Create($sdTextAssign[0].Right.Extent.Text))
-Check ((@($sdTable.Keys)[0..12] -join ',') -ceq 'SideClose,GuidanceTitle,GuidanceLabel,OpenPage,GuidanceClose,NoReport,NoEntries,NoEntriesStatus,TooMany,Invalid,OpenFailed,Viewed,Url') 'the dialog text table starts with the 13 planned 4a keys, in order (the 4b keys follow, pinned in their own block)'
+Check ((@($sdTable.Keys)[0..12] -join ',') -ceq 'SideClose,GuidanceTitle,GuidanceLabel,OpenPage,GuidanceClose,NoReport,NoEntries,NoEntriesStatus,TooMany,Invalid,OpenFailed,Viewed,Url') 'the dialog text table starts with the 13 side-result and guidance keys, in order (the setup check and chooser keys follow, pinned in their own block)'
 $sd4aTable=[ordered]@{}; foreach($key in @($sdTable.Keys)[0..12]){$sd4aTable[$key]=[string]$sdTable[$key]}
 # The frozen dialog text table: the 38 values as literals (the 13 side result and driver guidance texts, then the 25 setup check and chooser texts; a WinForms && is one & here).
 # Every value is a string of the classic functions (the unconditional checks below, deleted with them at the flip); the check here reads only the fluent source.
@@ -2862,10 +2862,10 @@ $sdPlants=[ordered]@{
     'IsDefault on the driver close'=$sdText.Replace("-Enter '' -Escape 'Close'","-Enter '' -Escape 'Close'; `$IsDefault = 1")
 }
 foreach($k in $sdPlants.Keys){ Check ($sdPlants[$k] -cne $sdText -and (Get-SideFindings $sdPlants[$k]).Count -ge 1) "mutation check: the side result and driver guidance pins flag: $k" }
-# ===== end PR 4a Task 5 =====
+# ===== end side result and driver guidance =====
 
 
-# ===== PR 4a Task 6: the #84 lines in the shell message area (SignInNotice) =====
+# ===== The #84 lines in the shell message area (SignInNotice) =====
 # The element is constant XAML (polite, named by its text, theme brushes, wrapping); its text is the startup's own sign-in line (captured from the
 # output/status writes at the loop start, no literal and no second read) or the existing not-measured line; it hides once a start has succeeded.
 $snText=[IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.UiFluentShell.ps1'))
@@ -2915,15 +2915,15 @@ $snPlants=[ordered]@{
     'bar always visible'=$snText.Replace('$e[''SignInNoticeBar''].Visibility = if ($noticeText -cne '''')','$e[''SignInNoticeBar''].Visibility = if ($true)')
 }
 foreach($k in $snPlants.Keys){ Check ($snPlants[$k] -cne $snText -and (Get-SignInNoticeFindings $snPlants[$k]).Count -ge 1) "mutation check: the SignInNotice pins flag: $k" }
-# ===== end PR 4a Task 6 (#84 lines) =====
+# ===== end the #84 lines =====
 
 
-# ===== PR 4b Task B2 (builder R): the setup check, the recipe chooser and the save prompt on the host =====
+# ===== The setup check, the recipe chooser and the save prompt on the host =====
 # Texts are the classic literals (drift pin, with the pinned rule that a WinForms && is one & here), the key targets are the classic AcceptButton and CancelButton
 # read from the classic AST, the setup check returns today's three strings, Choose is disabled until a row is selected, and a double-click on a selected row
 # chooses (classic: the ListView's Add_DoubleClick in ShowRecipeChooser, so it is today's behaviour, not an addition). Each runs again on planted mutants.
 $r4Keys=@('SetupTitle','SetupIntro','SetupNeed64','SetupVcMissing','SetupNoLoader','SetupAfter','SetupMsLink','SetupAmdLink','SetupMsUrl','SetupAmdUrl','SetupMsFailed','SetupAmdFailed','SetupRecheck','SetupPrepare','SetupLater','ChooserTitle','ChooserIntro','ChooserNotice','ChooserSetup','ChooserModel','ChooserContext','ChooserEngine','ChooserChoose','ChooserCancel','ChooserCellName')
-Check ($sdTable.Count -eq 13+$r4Keys.Count -and (@($sdTable.Keys)[13..(12+$r4Keys.Count)] -join ',') -ceq ($r4Keys -join ',')) 'the dialog text table has the 4b setup check and chooser keys after the 4a keys, in order'
+Check ($sdTable.Count -eq 13+$r4Keys.Count -and (@($sdTable.Keys)[13..(12+$r4Keys.Count)] -join ',') -ceq ($r4Keys -join ',')) 'the dialog text table has the setup check and chooser keys after the side-result and guidance keys, in order'
 $r4Str='System.Management.Automation.Language.StringConstantExpressionAst'
 function Get-R4Norm($Node){
     $v=[string]$Node.Value
@@ -3057,15 +3057,15 @@ function Get-R4Findings([string]$Text){
             elseif(-not $ch['Ids'].ContainsKey($m.Groups[1].Value)){[void]$f.Add('the chooser Enter target is not a button')}
         }
         if($ct -cnotmatch [regex]::Escape('$choose.IsEnabled = $false')){[void]$f.Add('Choose is enabled before a row is selected')}
-        # PR 4b review fix P2: the double-click is on each row item (a double-click on the list's scrollbar or empty area must not choose), never on the list.
+        # The double-click is on each row item (a double-click on the list's scrollbar or empty area must not choose), never on the list.
         $dblAll=@($chFn.FindAll({param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and [string]$n.Member.Extent.Text -ceq 'Add_MouseDoubleClick'},$true))
         $dbl=@($dblAll|Where-Object{$_.Expression.Extent.Text -ceq '$listItem'})
         if($dblAll.Count -ne 1 -or $dbl.Count -ne 1 -or $ct -cnotmatch [regex]::Escape('foreach ($listItem in @($list.Items))') -or $dbl[0].Extent.Text -cnotmatch [regex]::Escape('if ($list.SelectedItems.Count -eq 1)') -or $dbl[0].Extent.Text -cnotmatch [regex]::Escape("`$state['Result'] = 'Choose'") -or $dbl[0].Extent.Text -cnotmatch [regex]::Escape('$win.Close()')){[void]$f.Add('a double-click on a selected row item does not choose (classic: Add_DoubleClick, one row selected, OK; it is attached to each row, not to the list)')}
-        # PR 4b review fix P1: the header lines up with the rows. No sideways scrolling (rows are measured at the list width), and the header follows the first row.
+        # The header lines up with the rows. No sideways scrolling (rows are measured at the list width), and the header follows the first row.
         if($ct -cnotmatch [regex]::Escape('SetHorizontalScrollBarVisibility($list, [System.Windows.Controls.ScrollBarVisibility]::Disabled)')){[void]$f.Add('the chooser list can scroll sideways (HorizontalScrollBarVisibility is not Disabled), so its star columns do not line up with the header')}
         $sync=@($chFn.FindAll({param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and [string]$n.Member.Extent.Text -ceq 'Add_SizeChanged' -and $n.Expression.Extent.Text -ceq '$firstRow'},$true))
         if($sync.Count -ne 1 -or $sync[0].Extent.Text -cnotmatch [regex]::Escape('$firstRow.TranslatePoint(') -or $sync[0].Extent.Text -cnotmatch [regex]::Escape('$headerGrid.Margin =') -or $sync[0].Extent.Text -cnotmatch [regex]::Escape('$firstRow.ActualWidth') -or $ct -cnotmatch [regex]::Escape('if ($null -eq $firstRow) { $firstRow = $grid }')){[void]$f.Add('the chooser header does not follow the first row (a SizeChanged handler on the first row that sets the header Margin from its offset and width)')}
-        # PR 4b review fix P3: the list takes the theme brushes, as the Models switch list does.
+        # The list takes the theme brushes, as the Models switch list does.
         foreach($brush in @(@('BackgroundProperty','FastLlm.CardBrush'),@('ForegroundProperty','FastLlm.TextPrimaryBrush'),@('BorderBrushProperty','FastLlm.ControlStrongStrokeBrush'))){
             if($ct -cnotmatch [regex]::Escape("`$list.SetResourceReference([System.Windows.Controls.Control]::$($brush[0]), '$($brush[1])')")){[void]$f.Add("the chooser list $($brush[0]) is not the theme brush $($brush[1])")}
         }
@@ -3082,7 +3082,7 @@ function Get-R4Findings([string]$Text){
 $r4Real=Get-R4Findings $sdText
 foreach($pr in $r4Real){Write-Host "FINDING: $pr"}
 Check ($r4Real.Count -eq 0) 'setup check and chooser: Enter and Escape are the classic AcceptButton and CancelButton, the result strings, Prepare gated by the offer, Choose disabled until a selection, the double-click, names, focus, reveal and tray in a finally'
-function Edit-R4Plant([string]$From,[string]$To){ if($sdText.IndexOf($From,[StringComparison]::Ordinal) -lt 0){throw "FAIL: 4b plant anchor missing: $From"}; return $sdText.Replace($From,$To) }
+function Edit-R4Plant([string]$From,[string]$To){ if($sdText.IndexOf($From,[StringComparison]::Ordinal) -lt 0){throw "FAIL: setup check plant anchor missing: $From"}; return $sdText.Replace($From,$To) }
 $r4Plants=[ordered]@{
     'the setup Enter is Do later'=Edit-R4Plant "-Buttons `$buttons -Enter 'Recheck' -Escape 'Later'" "-Buttons `$buttons -Enter 'Later' -Escape 'Later'"
     'the setup Escape is Recheck'=Edit-R4Plant "-Enter 'Recheck' -Escape 'Later'" "-Enter 'Recheck' -Escape 'Recheck'"
@@ -3125,7 +3125,7 @@ $r4Plants=[ordered]@{
     'IsDefault on a chooser button'=Edit-R4Plant '    $choose.IsEnabled = $false' "    `$choose.IsEnabled = `$false; `$choose.IsDefault = `$true"
 }
 foreach($k in $r4Plants.Keys){ Check ($r4Plants[$k] -cne $sdText -and (Get-R4Findings $r4Plants[$k]).Count -ge 1) "mutation check: the setup check and chooser pins flag: $k" }
-# --- PR 4b review fix G2: the setup check text is built by the classic sequence of $lines.Add calls, each under its classic condition, in the classic order ---
+# --- The setup check text is built by the classic sequence of $lines.Add calls, each under its classic condition, in the classic order ---
 # Every $lines.Add of the function, in source order, as "conditions => text": the conditions are the enclosing if clause conditions and foreach collections (without
 # white space), the text is the classic literal (a $(...) part is {0}), or for the fluent function the table value its $t.Key names; any other argument is its own text.
 function Get-R4LineSequence($Fn,[bool]$Fluent,$Table){
@@ -3189,9 +3189,9 @@ $r4SeqPlants=[ordered]@{
     'the missing files line unguarded'=Edit-R4Plant 'if (@($Decision.missingVcRuntimeFiles).Count -gt 0) {' 'if ($true) {'
 }
 foreach($k in $r4SeqPlants.Keys){ Check ($r4SeqPlants[$k] -cne $sdText -and (Get-R4SetupSeqFindings $r4SeqPlants[$k]).Count -ge 1) "mutation check: the setup check line sequence pin flags: $k" }
-# ===== end PR 4b Task B2 (builder R) =====
+# ===== end the setup check, the recipe chooser and the save prompt =====
 
-# ===== PR 4b Task B2 (builder K): the four consent-family dialogs, src/FastLlm.UiFluentConsent.ps1 =====
+# ===== The four consent-family dialogs, src/FastLlm.UiFluentConsent.ps1 =====
 # Every pin reads the dialog file (AST) and the classic functions (AST), and runs again on planted mutants, so each is proven on every platform.
 $ckText=Get-OptionalText 'src/FastLlm.UiFluentConsent.ps1'
 $ckShell=Get-OptionalText 'src/FastLlm.UiFluentShell.ps1'
@@ -3232,7 +3232,7 @@ function Get-CkTable([string]$Text){
 # --- 1. The text table: a classic literal each (the one rule: a WinForms && is shown as &), merged once into the shared table, no literal left in a function ---
 # The frozen consent facts, generated from the classic functions and written out as literals: the 20 texts (a WinForms && is one & here), the keys each fluent function
 # may read (the texts that are literals of its own classic function), and per classic function the parameter names, the AcceptButton and CancelButton captions, the caption of
-# the button that answers OK, and the number of RevealUiForAction calls. The checks against the classic functions are in the 5b-delete blocks below.
+# the button that answers OK, and the number of RevealUiForAction calls. The checks against the classic functions are in the flip's delete blocks below.
 $ckFrozen=[ordered]@{
     LicenseTitle='Install engine components automatically'
     LicenseIntro='With this on, FastLLM installs engine components without asking again, and counts that as accepting the licenses below. Open each link and read it first. You can turn this off at any time.'
@@ -3438,7 +3438,7 @@ $ckRetPlants=[ordered]@{
     'the VC dialog returns a second value'=(Edit-CkFn $ckText 'Show-FastLlmUiFluentVcInstallReview' "return [bool] (`$answer -ceq 'Install')" "`$true`n    return [bool] (`$answer -ceq 'Install')")
 }
 foreach($k in $ckRetPlants.Keys){ Check ($ckRetPlants[$k] -cne $ckText -and (Get-CkReturnFindings $ckRetPlants[$k]).Count -ge 1) "mutation check: the consent return pin flags: $k" }
-# --- 5. Lead condition 2: Install is enabled only when every box is ticked; the same boxes and the same condition as the classic dialog ---
+# --- 5. Install is enabled only when every box is ticked; the same boxes and the same condition as the classic dialog ---
 # The classic facts, frozen: a box for each row with needsAccept, enabled unless the row is blocked; Install starts disabled; the enable rule is Test-FastLlmUiConsentComplete over
 # the box count and the state of every box. The check against the classic ShowComponentConsent and UpdateConsentInstallState is below (deleted with them at the flip).
 $ckInstallFrozen=@{Boxes='$consentRow.needsAccept';BoxEnabled='(-not $consentRow.blocked)';RowCount='$boxes.Count';Ticked='$ticked'}
@@ -3496,7 +3496,7 @@ $ckInstPlants=[ordered]@{
     'ticked is read after the dialog from the wrong source'=(Edit-CkFnLast $ckText 'Show-FastLlmUiFluentComponentConsent' '[bool] ($_.IsChecked -eq $true)' '$true')
 }
 foreach($k in $ckInstPlants.Keys){ Check ($ckInstPlants[$k] -cne $ckText -and (Get-CkInstallFindings $ckInstPlants[$k]).Count -ge 1) "mutation check: the consent Install enablement pin flags: $k" }
-# --- 5b. PR 4b review fix G1: the licence Accept button is enabled by the disclosure (classic: $accept.Enabled=[bool]$Disclosure.canAccept) ---
+# --- 5b. The licence Accept button is enabled by the disclosure (classic: $accept.Enabled=[bool]$Disclosure.canAccept) ---
 $ckAcceptFrozen='[bool]$Disclosure.canAccept'
 function Get-CkAcceptFindings([string]$Text){
     $f=New-Object System.Collections.ArrayList
@@ -3579,7 +3579,7 @@ function Get-CkA11yFindings([string]$Text){
         # As the Settings check boxes: the box is named by its own caption, the same string it shows (no LabeledBy to another text).
         if(-not $cc.Extent.Text.Contains('$box.Content = ConvertTo-FastLlmUiAccessText -Text $acceptText -UseMnemonic $false') -or -not $cc.Extent.Text.Contains('[System.Windows.Automation.AutomationProperties]::SetName($box, $acceptText)')){[void]$f.Add('an accept check box is not named by the same string it shows')}
         if($cc.Extent.Text.Contains('SetLabeledBy')){[void]$f.Add('an accept check box is labelled by another text (its name is its own caption)')}
-        if($cc.Extent.Text -cnotmatch "SetResourceReference\(\[System\.Windows\.FrameworkElement\]::StyleProperty, 'FastLlm\.CheckBoxStyle'\)"){[void]$f.Add('an accept check box does not use the 3c check box style (wrapping caption)')}
+        if($cc.Extent.Text -cnotmatch "SetResourceReference\(\[System\.Windows\.FrameworkElement\]::StyleProperty, 'FastLlm\.CheckBoxStyle'\)"){[void]$f.Add('an accept check box does not use the shared check box style (wrapping caption)')}
     }
     foreach($name in 'Show-FastLlmUiFluentExactModelConsent','Show-FastLlmUiFluentVcInstallReview'){
         $fn=Get-DlgFn $Text $name
@@ -3623,12 +3623,12 @@ $ckLitPlants=[ordered]@{
     'the table merge dropped'=$ckText.Replace('$script:FastLlmUiFluentDialogText[$consentKey] = $script:FastLlmUiFluentConsentText[$consentKey]','$null = 1')
 }
 foreach($k in $ckLitPlants.Keys){ Check ($ckLitPlants[$k] -cne $ckText -and ((Get-CkTextFindings $ckLitPlants[$k]).Count -ge 1 -or (Get-CkUsageFindings $ckLitPlants[$k] $ckTable).Count -ge 1)) "mutation check: the consent text pins flag: $k" }
-# ===== end PR 4b Task B2 (builder K) =====
+# ===== end the four consent-family dialogs =====
 
 
-# ===== PR 5a (flip-ready) concept checks: keyboard reachability of the dialogs, the tray menu restored in a finally, GDI objects disposed in a finally =====
+# ===== Concept checks: keyboard reachability of the dialogs, the tray menu restored in a finally, GDI objects disposed in a finally =====
 # The classic window's TabStop and Dispose-in-finally pins protect a concept each; these read the fluent source only (cross-platform).
-# D1 (keyboard reachability): the dialog host markup cycles Tab and Ctrl+Tab inside the dialog, and no code of the dialog host or the consent file takes a button out of the
+# Keyboard reachability: the dialog host markup cycles Tab and Ctrl+Tab inside the dialog, and no code of the dialog host or the consent file takes a button out of the
 # tab order (the one IsTabStop in the host is the body scroller, which is a pane and not a control the user can act on).
 $tabHostText=Get-OptionalText 'src/FastLlm.UiFluentDialogs.ps1'
 $tabConsentText=Get-OptionalText 'src/FastLlm.UiFluentConsent.ps1'
@@ -3649,14 +3649,14 @@ function Get-DialogTabFindings([string]$HostText,[string]$ConsentText){
 }
 $tabFindings=Get-DialogTabFindings $tabHostText $tabConsentText
 foreach($x in $tabFindings){Write-Host "FINDING: $x"}
-Check ($tabHostText -ne '' -and $tabConsentText -ne '' -and $tabFindings.Count -eq 0) 'the dialog host cycles Tab and Ctrl+Tab, and no dialog code takes a footer button out of the tab order (D4: TabStop)'
+Check ($tabHostText -ne '' -and $tabConsentText -ne '' -and $tabFindings.Count -eq 0) 'the dialog host cycles Tab and Ctrl+Tab, and no dialog code takes a footer button out of the tab order (TabStop)'
 Check ((Get-DialogTabFindings $tabHostText.Replace('KeyboardNavigation.TabNavigation="Cycle"','KeyboardNavigation.TabNavigation="None"') $tabConsentText).Count -ge 1) 'mutation check: a dialog host that no longer cycles Tab is flagged'
 Check ((Get-DialogTabFindings $tabHostText.Replace('KeyboardNavigation.ControlTabNavigation="Cycle"','KeyboardNavigation.ControlTabNavigation="Continue"') $tabConsentText).Count -ge 1) 'mutation check: a dialog host that no longer cycles Ctrl+Tab is flagged'
 Check ((Get-DialogTabFindings $tabHostText ($tabConsentText+"`n    `$dialog['Buttons']['Accept'].IsTabStop = `$false`n")).Count -ge 1) 'mutation check: a consent footer button taken out of the tab order in code is flagged'
 Check ((Get-DialogTabFindings ($tabHostText+"`n<Button x:Name=`"X`" IsTabStop=`"False`"/>`n") $tabConsentText).Count -ge 1) 'mutation check: a markup button with IsTabStop=False is flagged'
 Check ((Get-DialogTabFindings $tabHostText $tabConsentText).Count -eq 0) 'control: the unmutated dialog host and consent file have no tab finding'
 
-# D2 (the tray menu): every fluent dialog function that turns the tray menu off turns it on again in the finally of a try that shows the dialog, exactly once each.
+# The tray menu: every fluent dialog function that turns the tray menu off turns it on again in the finally of a try that shows the dialog, exactly once each.
 $trayFiles=@($fluentSrcFiles|Sort-Object)
 $trayExpected='Show-FastLlmUiFluentComponentConsent,Show-FastLlmUiFluentDriverGuidance,Show-FastLlmUiFluentExactModelConsent,Show-FastLlmUiFluentLicenseSettingConfirm,Show-FastLlmUiFluentRecipeChooser,Show-FastLlmUiFluentSavePrompt,Show-FastLlmUiFluentSetupAttention,Show-FastLlmUiFluentVcInstallReview'
 function Get-TrayFinallyFindings([string[]]$Texts,[string]$Expected){
@@ -3688,7 +3688,7 @@ function Get-TrayFinallyFindings([string[]]$Texts,[string]$Expected){
 $trayTexts=@($trayFiles|ForEach-Object{[IO.File]::ReadAllText($_)})
 $trayFindings=Get-TrayFinallyFindings $trayTexts $trayExpected
 foreach($x in $trayFindings){Write-Host "FINDING: $x"}
-Check ($trayFindings.Count -eq 0) 'each of the eight fluent dialog functions that turn the tray menu off restores it in the finally of the try that shows the dialog (D4: cleanup in a finally)'
+Check ($trayFindings.Count -eq 0) 'each of the eight fluent dialog functions that turn the tray menu off restores it in the finally of the try that shows the dialog (cleanup in a finally)'
 $trayConsentIdx=[Array]::IndexOf($trayFiles,@($trayFiles|Where-Object{$_ -match 'UiFluentConsent\.ps1$'})[0])
 $trayDialogsIdx=[Array]::IndexOf($trayFiles,@($trayFiles|Where-Object{$_ -match 'UiFluentDialogs\.ps1$'})[0])
 $trayPlantA=@($trayTexts); $trayPlantA[$trayConsentIdx]=$trayTexts[$trayConsentIdx].Replace("    finally { SetTrayMenuAvailable `$true }`n","    finally { }`n    SetTrayMenuAvailable `$true`n")
@@ -3699,7 +3699,7 @@ Check ($trayPlantB[$trayDialogsIdx] -cne $trayTexts[$trayDialogsIdx] -and (Get-T
 Check ((Get-TrayFinallyFindings $trayPlantC $trayExpected).Count -ge 1) 'mutation check: a new dialog function that turns the tray menu off is flagged until it is listed'
 Check ((Get-TrayFinallyFindings $trayTexts $trayExpected).Count -eq 0) 'control: the unmutated fluent sources have no tray finding'
 
-# D2 (the tray icon): every GDI object of the drawn tray icon is disposed in a finally; the one other Dispose is the cache release (the icon's owner letting it go).
+# The tray icon: every GDI object of the drawn tray icon is disposed in a finally; the one other Dispose is the cache release (the icon's owner letting it go).
 $icoText=Get-OptionalText 'src/FastLlm.UiFluentIcon.ps1'
 function Get-IconDisposeFindings([string]$Text){
     $f=New-Object System.Collections.ArrayList
@@ -3723,17 +3723,17 @@ function Get-IconDisposeFindings([string]$Text){
 }
 $icoFindings=Get-IconDisposeFindings $icoText
 foreach($x in $icoFindings){Write-Host "FINDING: $x"}
-Check ($icoText -ne '' -and $icoFindings.Count -eq 0) 'every GDI object of the drawn tray icon (brush, path, pen, graphics, bitmap, copied icon) is disposed in a finally, and the only other Dispose is the cache release (D4: Dispose in finally)'
+Check ($icoText -ne '' -and $icoFindings.Count -eq 0) 'every GDI object of the drawn tray icon (brush, path, pen, graphics, bitmap, copied icon) is disposed in a finally, and the only other Dispose is the cache release (Dispose in finally)'
 Check ((Get-IconDisposeFindings $icoText.Replace('finally { $pen.Dispose() }','$pen.Dispose()')).Count -ge 1) 'mutation check: a pen disposed outside a finally is flagged'
 Check ((Get-IconDisposeFindings $icoText.Replace('finally { $path.Dispose() }','finally { }')).Count -ge 1) 'mutation check: a path never disposed is flagged'
 Check ((Get-IconDisposeFindings $icoText.Replace('try { $g.FillPath($brush, $path) } finally { $brush.Dispose() }','$g.FillPath($brush, $path); $brush.Dispose()')).Count -ge 1) 'mutation check: a brush disposed after the draw instead of in a finally is flagged'
 Check ((Get-IconDisposeFindings ($icoText+"`nfunction Plant { `$x.Dispose() }`n")).Count -ge 1) 'mutation check: a new Dispose outside the drawn icon and the cache release is flagged'
 Check ((Get-IconDisposeFindings $icoText).Count -eq 0) 'control: the unmutated icon source has no dispose finding'
-# ===== end PR 5a concept checks =====
+# ===== end concept checks =====
 
-# ===== PR 4b review fix G3: closure lint =====
+# ===== Closure lint =====
 # A scriptblock that has .GetNewClosure() called on it is bound to a dynamic module, which sees only GLOBAL functions: a bare call to a function the test file (or a
-# helper it dot-sources) defines at file scope throws under -File on Windows CI (PR 4b C1 and C2: Get-WpfBoxTagMap and Get-ShellVisuals inside driver closures), and no macOS
+# helper it dot-sources) defines at file scope throws under -File on Windows CI (two real cases: Get-WpfBoxTagMap and Get-ShellVisuals inside driver closures), and no macOS
 # run reaches it. Inside such a block the function must be called through a variable captured outside it (`$f = ${function:Name}` and `& $f ...`) or a `$script:` scriptblock.
 # Cmdlets, global functions (function global:Name) and functions defined inside the block itself are fine. The allowed exceptions are listed here, one "file|function" each.
 $closureLintAllowed=@()
@@ -3786,20 +3786,20 @@ foreach($cf in $closureLintFiles){
 }
 foreach($x in $closureLintAll){Write-Host "FINDING: $x"}
 Check ($closureLintAll.Count -eq 0 -and $closureLintFiles.Count -ge 8) "closure lint: no .GetNewClosure() block in $($closureLintFiles.Count) UI test files calls a file-scope function by bare name"
-# Proven against the two real bugs (the C1 and C2 fixes reverted on scratch copies of the text) and a bare call in an inline closure.
+# Proven against the two real bugs (their fixes reverted on scratch copies of the text) and a bare call in an inline closure.
 $clPages=[string]$closureLintTexts['ui-fluent-pages-tests.ps1']
 $clHelpers=@(); foreach($m in [regex]::Matches($clPages,'helpers[\\/]([\w.-]+\.ps1)')){ $clHelpers+=[IO.File]::ReadAllText((Join-Path $root "tests/helpers/$($m.Groups[1].Value)")) }
 $clC1=$clPages.Replace("`$focusMap = & `$tagMap `$pw 'Buttons'","`$focusMap = Get-WpfBoxTagMap `$pw 'Buttons'")
 $clC2=$clPages.Replace('$link = @(& $visuals $w |','$link = @(Get-ShellVisuals $w |')
-Check ($clC1 -cne $clPages -and (Get-ClosureLintFindings $clC1 $clHelpers 'ui-fluent-pages-tests.ps1').Count -ge 1 -and ((Get-ClosureLintFindings $clC1 $clHelpers 'ui-fluent-pages-tests.ps1') -join ' ') -cmatch 'Get-WpfBoxTagMap') 'mutation check: the closure lint flags the C1 bug (Get-WpfBoxTagMap called by name inside the driver closure)'
-Check ($clC2 -cne $clPages -and (Get-ClosureLintFindings $clC2 $clHelpers 'ui-fluent-pages-tests.ps1').Count -ge 1 -and ((Get-ClosureLintFindings $clC2 $clHelpers 'ui-fluent-pages-tests.ps1') -join ' ') -cmatch 'Get-ShellVisuals') 'mutation check: the closure lint flags the C2 bug (Get-ShellVisuals called by name inside New-P43LinkClick)'
+Check ($clC1 -cne $clPages -and (Get-ClosureLintFindings $clC1 $clHelpers 'ui-fluent-pages-tests.ps1').Count -ge 1 -and ((Get-ClosureLintFindings $clC1 $clHelpers 'ui-fluent-pages-tests.ps1') -join ' ') -cmatch 'Get-WpfBoxTagMap') 'mutation check: the closure lint flags a real bug (Get-WpfBoxTagMap called by name inside the driver closure)'
+Check ($clC2 -cne $clPages -and (Get-ClosureLintFindings $clC2 $clHelpers 'ui-fluent-pages-tests.ps1').Count -ge 1 -and ((Get-ClosureLintFindings $clC2 $clHelpers 'ui-fluent-pages-tests.ps1') -join ' ') -cmatch 'Get-ShellVisuals') 'mutation check: the closure lint flags a real bug (Get-ShellVisuals called by name inside New-P43LinkClick)'
 $clSyn1="function Get-Thing { 1 }`n`$a = { Get-Thing }.GetNewClosure()"
 $clSyn2="function Get-Thing { 1 }`n`$f = `${function:Get-Thing}`n`$a = { & `$f }.GetNewClosure()`n`$b = { Get-Thing }"
 $clSyn3="function Get-Thing { 1 }`n`$b = { `$x = 1; Get-Thing }.GetNewClosure()"
 Check ((Get-ClosureLintFindings $clSyn1 @() 'syn').Count -eq 1 -and (Get-ClosureLintFindings $clSyn2 @() 'syn').Count -eq 0 -and (Get-ClosureLintFindings $clSyn3 @() 'syn').Count -eq 1) 'mutation check: the closure lint flags a bare call in a closure, and passes a captured call and a bare call in a block that is not a closure'
-# ===== end PR 4b review fix G3 =====
+# ===== end closure lint =====
 
-# ===== Settings additions (Task S2): the page rows, Save and the availability probes. Each pin runs on the real page text and on planted mutants. =====
+# ===== Settings additions: the page rows, Save and the availability probes. Each pin runs on the real page text and on planted mutants. =====
 # The approved wording of the new rows, as literals (never read back from the table). LongNotMeasured is the reason line of a disabled Long; it follows the
 # planner's own refusal ('Not measured for this model and engine.', psm1 $script:FastLlmServingProfileNotMeasured) and says what a start would do.
 $approvedStringsSa=[ordered]@{
@@ -3947,7 +3947,7 @@ Test-SaPlant 'the save-argument pin flags the splat dropped from the serving wri
 Test-SaPlant 'the save-argument pin flags a direct -KvSlots parameter back on the write' $settingsText.Replace(' -IdleStopMinutes $savedIdle @extra',' -IdleStopMinutes $savedIdle -KvSlots ([int]$values.slots) @extra') $settingsText ${function:Get-SaSaveArgFindings}
 Test-SaPlant 'the save-argument pin flags the idle argument dropped' $settingsText.Replace(' -IdleStopMinutes $savedIdle',' ') $settingsText ${function:Get-SaSaveArgFindings}
 
-# ---- (b) the A3 guard: Embeddings on with the server's port refuses Save before the try, and nothing is written ----
+# ---- (b) the embeddings-port guard: Embeddings on with the server's port refuses Save before the try, and nothing is written ----
 function Get-SaGuardFindings([string]$Text){
     $f=New-Object System.Collections.ArrayList
     $fn=Get-SaFn $Text 'Invoke-FastLlmUiFluentSettingsSave'
@@ -3971,11 +3971,11 @@ foreach($x in $saGuardReal){Write-Host "FINDING: $x"}
 Check ($settingsText -ne '' -and $saGuardReal.Count -eq 0) 'the Save copy refuses Embeddings on with the server port before the try, writes nothing and shows the inline message'
 $saGuardBlock="    if ([string] `$held.embeddings -ceq 'on' -and [int] `$held.embeddingPort -eq [int] `$held.port) {`n        Update-FastLlmUiFluentSettingsEmbeddingPortView`n        `$null = `$e['SettingsEmbeddingPortBox'].Focus()`n        return `$false`n    }`n"
 Check ($settingsText.Contains($saGuardBlock)) 'self-check: the guard block anchor for the planted mutants exists'
-Test-SaPlant 'the A3 guard pin flags the guard dropped' $settingsText.Replace($saGuardBlock,'') $settingsText ${function:Get-SaGuardFindings}
-Test-SaPlant 'the A3 guard pin flags the guard moved into the try' ($settingsText.Replace($saGuardBlock,'').Replace("        `$values = ConvertFrom-FastLlmUiSettingsHeld -Held `$held`n","        `$values = ConvertFrom-FastLlmUiSettingsHeld -Held `$held`n"+$saGuardBlock)) $settingsText ${function:Get-SaGuardFindings}
-Test-SaPlant 'the A3 guard pin flags the guard keyed on Embeddings off' $settingsText.Replace("-ceq 'on' -and [int] `$held.embeddingPort -eq [int] `$held.port","-ceq 'off' -and [int] `$held.embeddingPort -eq [int] `$held.port") $settingsText ${function:Get-SaGuardFindings}
-Test-SaPlant 'the A3 guard pin flags a guard that does not refuse' $settingsText.Replace($saGuardBlock,$saGuardBlock.Replace('return $false','return $true')) $settingsText ${function:Get-SaGuardFindings}
-Test-SaPlant 'the A3 guard pin flags a guard that compares another port' $settingsText.Replace("-eq [int] `$held.port) {`n        Update-FastLlmUiFluentSettingsEmbeddingPortView","-eq [int] `$held.port + 1) {`n        Update-FastLlmUiFluentSettingsEmbeddingPortView") $settingsText ${function:Get-SaGuardFindings}
+Test-SaPlant 'the embeddings-port guard pin flags the guard dropped' $settingsText.Replace($saGuardBlock,'') $settingsText ${function:Get-SaGuardFindings}
+Test-SaPlant 'the embeddings-port guard pin flags the guard moved into the try' ($settingsText.Replace($saGuardBlock,'').Replace("        `$values = ConvertFrom-FastLlmUiSettingsHeld -Held `$held`n","        `$values = ConvertFrom-FastLlmUiSettingsHeld -Held `$held`n"+$saGuardBlock)) $settingsText ${function:Get-SaGuardFindings}
+Test-SaPlant 'the embeddings-port guard pin flags the guard keyed on Embeddings off' $settingsText.Replace("-ceq 'on' -and [int] `$held.embeddingPort -eq [int] `$held.port","-ceq 'off' -and [int] `$held.embeddingPort -eq [int] `$held.port") $settingsText ${function:Get-SaGuardFindings}
+Test-SaPlant 'the embeddings-port guard pin flags a guard that does not refuse' $settingsText.Replace($saGuardBlock,$saGuardBlock.Replace('return $false','return $true')) $settingsText ${function:Get-SaGuardFindings}
+Test-SaPlant 'the embeddings-port guard pin flags a guard that compares another port' $settingsText.Replace("-eq [int] `$held.port) {`n        Update-FastLlmUiFluentSettingsEmbeddingPortView","-eq [int] `$held.port + 1) {`n        Update-FastLlmUiFluentSettingsEmbeddingPortView") $settingsText ${function:Get-SaGuardFindings}
 
 # ---- (b2) Long held at a requests-at-once value where it is not measured (and not the saved pair) shows the reason and refuses Save before the try ----
 function Get-SaLongGuardFindings([string]$Text){
@@ -4202,7 +4202,7 @@ Test-SaPlant 'the live pin flags the last announced requests reason never stored
 Test-SaPlant 'the live pin flags Enter not resetting the last announced requests reason' $settingsText.Replace("        `$enterState['RequestsWhyText'] = ''`n",'') $settingsText ${function:Get-SaLiveFindings}
 Test-SaPlant 'the live pin flags the context box help text dropped' $settingsText.Replace("    [System.Windows.Automation.AutomationProperties]::SetHelpText(`$e['SettingsContextProfileBox'], `$why)`n",'') $settingsText ${function:Get-SaLiveFindings}
 
-# ---- (c) the inline message and the port row follow the held values (A2, A3) ----
+# ---- (c) the inline message and the port row follow the held values ----
 function Get-SaInlineFindings([string]$Text){
     $f=New-Object System.Collections.ArrayList
     $fn=Get-SaFn $Text 'Update-FastLlmUiFluentSettingsEmbeddingPortView'
@@ -4520,7 +4520,7 @@ Test-SaPlant 'the saved-note pin flags a dropped embeddings note' $flowSaText.Re
 Test-SaPlant 'the saved-note pin flags a duplicated requests note' $flowSaText.Replace("return 'The new embeddings port applies at the next start.'","return 'The new requests at once setting applies at the next start.'") $flowSaText ${function:Get-SaNoteFindings}
 # CONTROLS (permanent): the real text with only a comment appended is flagged by NO finder, so a counter or finder that flags everything (or a vacuous count) fails.
 Test-SaControl 'the save-argument finder' $settingsText ${function:Get-SaSaveArgFindings}
-Test-SaControl 'the A3 guard finder' $settingsText ${function:Get-SaGuardFindings}
+Test-SaControl 'the embeddings-port guard finder' $settingsText ${function:Get-SaGuardFindings}
 Test-SaControl 'the Long guard finder' $settingsText ${function:Get-SaLongGuardFindings}
 Test-SaControl 'the 2 guard finder' $settingsText ${function:Get-SaTwoGuardFindings}
 Test-SaControl 'the context guard finder' $settingsText ${function:Get-SaCatalogGuardFindings}
@@ -4530,7 +4530,7 @@ Test-SaControl 'the view finder' $settingsText ${function:Get-SaViewFindings}
 Test-SaControl 'the probe finder' $settingsText ${function:Get-SaProbeFindings}
 Test-SaControl 'the edit finder' $settingsText ${function:Get-SaEditFindings}
 Test-SaControl 'the saved-note finder' $flowSaText ${function:Get-SaNoteFindings}
-# ===== end Settings additions (Task S2) =====
+# ===== end Settings additions =====
 
 # ===== The status card hides a secondary line that repeats the detail line (Stop, idle stop). The pin reads the real Home text (AST) and runs again on planted mutants. =====
 # Update-FastLlmUiFluentHome must set BackgroundLine's Visibility from Test-FastLlmUiCardLineShown, with the StatusDetail element's shown text in -Above.

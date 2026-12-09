@@ -125,7 +125,7 @@ try {
     Check ($listed.inUse -eq $true -and $listed.inUseReason -eq 'serving') 'list-installed-rows: the served model is marked in use'
     Release $lockHandle
 
-    # N4: while the current run's status says a switch is pending, the target of that switch is in use too (it may not be removed mid-switch)
+    # While the current run's status says a switch is pending, the target of that switch is in use too (it may not be removed mid-switch)
     $rsw=New-Root @($idA,$idB)
     $lockHandle=Enter-FastLlmOperation -InstallRoot $rsw
     [void]$holders.Add($lockHandle)

@@ -150,18 +150,18 @@ function Test-UiAuthored($Element) {
 
 # ---- The clipped rule's arithmetic. These functions are pure (no WPF), so tests/ui-render-tests.ps1 pins them on every OS.
 #
-# Root cause of the PR 3c CI false positives (rounds 1 and 2), and why the bound below is not a guess:
+# Root cause of two CI false positives, and why the bound below is not a guess:
 #  1. With UseLayoutRounding on, WPF rounds a size to whole device pixels (FrameworkElement.MeasureCore: Math.Round(value * scale) / scale), with the DPI scale
 #     of the ELEMENT ITSELF. A live block's DesiredSize is therefore its text's ideal size rounded to the nearest device pixel: at most half a device pixel
-#     above it or below it. CI round 1 shows it: unrounded clones of 645.1, 548.7 and 967.7 beside live widths of 645.0, 549.0 and 968.0.
-#  2. The page's blocks do NOT have the case's device scale. CI round 2 shows it: at case scales 1.25 and 1.5 every live size was a whole DIP (593.0, 97.0),
+#     above it or below it. The first CI run shows it: unrounded clones of 645.1, 548.7 and 967.7 beside live widths of 645.0, 549.0 and 968.0.
+#  2. The page's blocks do NOT have the case's device scale. The second CI run shows it: at case scales 1.25 and 1.5 every live size was a whole DIP (593.0, 97.0),
 #     which is the scale 1.0 grid, while a clone given the case scale by SetRootDpi and the live block's UseLayoutRounding rounded to 0.8 and 0.667 DIP steps
 #     (97.6 = 122 px / 1.25, against a live 97.0: two grids, up to 0.9 DIP apart). The likely mechanism: SetRootDpi on the harness host reaches the visuals
 #     the host has at that moment, and the page's visual tree is built later, in Measure, so its elements keep the process DPI. Whatever the mechanism, the
 #     rule reads each block's DPI from the block and assumes nothing about it, and the run fails when a live size is not on that block's pixel grid.
 #  3. A wrapping block breaks its lines for the width it was MEASURED with and keeps them when it is arranged at its own desired width, which is its widest
-#     line rounded, so sometimes rounded DOWN below that line (CI round 1: a one-line caption of 171.x DIP in a live block 171.0 wide). Round 1 measured the
-#     clone at ActualWidth, so the clone wrapped where the live block did not. Round 2 measured it at ActualWidth + 1, wider than the live measure width, so
+#     line rounded, so sometimes rounded DOWN below that line (on CI, a one-line caption of 171.x DIP in a live block 171.0 wide). The first version measured the
+#     clone at ActualWidth, so the clone wrapped where the live block did not. The second measured it at ActualWidth + 1, wider than the live measure width, so
 #     the clone fitted a word more per line than the live block and its lines came out wider than the live desired width (534.0 against 511.0).
 # The rule now measures the clone unrounded, at the live block's own DPI, and for wrapping text at the live block's own desired text width plus the bound.
 
@@ -305,8 +305,8 @@ function Get-UiInlineText($Inlines) {
     return $sb.ToString()
 }
 
-# The whole text of a block, the way the clone must measure it. A block whose content is inlines only (a Hyperlink, runs) has an EMPTY Text on Windows (CI round 1 of
-# PR 4a: the NoWrap Hyperlink block in a 60-wide box was measured as empty, a zero-width clone, so its clipping was never reported), so the inlines are read instead.
+# The whole text of a block, the way the clone must measure it. A block whose content is inlines only (a Hyperlink, runs) has an EMPTY Text on Windows (on CI
+# the NoWrap Hyperlink block in a 60-wide box was measured as empty, a zero-width clone, so its clipping was never reported), so the inlines are read instead.
 function Get-UiBlockText($Block) {
     $t = [string]$Block.Text
     if (-not [string]::IsNullOrEmpty($t)) { return $t }
@@ -426,7 +426,7 @@ function Invoke-UiRenderCase {
         $themeArgs['HighContrastPalette'] = Get-UiRenderHighContrastPalette
     }
     $dict = New-FastLlmUiThemeDictionary @themeArgs
-    # PR 3c CI round 1 (F4): the Fluent control styles live in the shell Window's Resources, so a page rendered outside the shell takes them from the host the same way.
+    # The Fluent control styles live in the shell Window's Resources, so a page rendered outside the shell takes them from the host the same way.
     Add-UiShellStyleResources $dict
     $page.Resources = $dict
     if ($null -ne $Prepare) { & $Prepare $page }

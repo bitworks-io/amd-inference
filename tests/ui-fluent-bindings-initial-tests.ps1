@@ -130,7 +130,7 @@ function Get-BindingsInitialProblems($Made, $Rows, [string]$InstallRoot, $Overri
     return $problems.ToArray()
 }
 
-# D3, access keys: UseMnemonic is false for exactly these five labels and true for every other Button, CheckBox, LinkLabel and Label adapter.
+# Access keys: UseMnemonic is false for exactly these five labels and true for every other Button, CheckBox, LinkLabel and Label adapter.
 function Get-BindingsUseMnemonicProblems($Made) {
     $problems = New-Object System.Collections.ArrayList
     $noMnemonic = @('title', 'notice', 'backgroundLabel', 'statusLabel', 'switchLabel')
@@ -188,7 +188,7 @@ try {
     $bindPickerIds = @(Get-FastLlmUiPickerModelIds -Catalog $bindRealCatalog)
     Check ($bindPickerIds.Count -ge 1 -and (@($madeReal['modelBox'].Items) -join '|') -ceq ('Recommended for installed GPU|' + ($bindPickerIds -join '|')) -and [int]$madeReal['modelBox'].SelectedIndex -eq 0) 'the picker of the real catalog is the Recommended entry followed by every picker id, with the first selected'
 
-    # D3 access keys
+    # Access keys
     $mnemonicProblems = @(Get-BindingsUseMnemonicProblems $madeDefault)
     Check ($mnemonicProblems.Count -eq 0) "UseMnemonic is false for exactly title, notice, backgroundLabel, statusLabel and switchLabel, and true for every other Button, CheckBox, LinkLabel and Label ($($mnemonicProblems -join '; '))"
 

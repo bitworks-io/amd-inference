@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Mock-only tests for the W11 context-ladder tool. No engine, model or GPU is used. The in-process loopback mock is
+# Mock-only tests for the context-ladder tool. No engine, model or GPU is used. The in-process loopback mock is
 # tests/helpers/ContextLadderMockServer.cs (separate from MockServer.cs). The tool runs against a fake supervised run state.
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2

@@ -104,7 +104,7 @@ try {
         canary=[pscustomobject]@{passed=$true};processIdentity=$hostIdentity}
     $stop = Stop-FastLlmBackgroundHost -InstallRoot $scratch -SourceRoot $source -ExpectedRequestId $requestA -ExpectedRunId $runA
     Assert-BackgroundTest ($stop.stopRequested -and (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $ownerPath) ('stop-' + $runA)))) 'Exact run-scoped stop was not sent.'
-    # A model switch (R3): between the two runs the owner is the same live run. The status shows it active (phase switching), not attachable (no server
+    # A model switch: between the two runs the owner is the same live run. The status shows it active (phase switching), not attachable (no server
     # to check), with the old run id (so the window keeps its attachment), and Stop is accepted for that run.
     Remove-Item -LiteralPath (Join-Path (Split-Path -Parent $ownerPath) ('stop-' + $runA)) -Force
     function New-GapStatus([string]$Phase,[string]$StopReason,$Block,[string]$Request=$requestA,[string]$Run=$runA) {

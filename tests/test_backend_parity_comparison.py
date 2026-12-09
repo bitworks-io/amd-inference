@@ -335,7 +335,6 @@ class ReviewFixTests(unittest.TestCase):
         self.assertTrue(any(fragment in reason for reason in result['reasons']), result['reasons'])
         return result
 
-    # M1
     def test_g1_and_g2_grades_must_be_correct_or_incorrect_with_stop(self):
         for step in ('g1', 'g2'):
             for field, value, fragment in (('grade', 'inconclusive', 'grade-not-correct-or-incorrect'),
@@ -347,7 +346,6 @@ class ReviewFixTests(unittest.TestCase):
                 normal[step][field] = value
                 self.incomplete(normal=normal, fragment=f'normal:{step}-{fragment}')
 
-    # M2
     def test_source_provenance_maps_must_be_identical(self):
         cpu = arm('CpuReference')
         cpu['sourceProvenance']['sha256']['tool'] = '9' * 64
@@ -404,7 +402,6 @@ class ReviewFixTests(unittest.TestCase):
         normal['requestedArguments'] = normal['requestedArguments'] + ['--no-kv-offload']
         self.incomplete(normal=normal, fragment='requested-arguments-differ:--no-kv-offload')
 
-    # S3
     def test_flash_attention_resolution_must_match_and_be_captured(self):
         cpu = arm('CpuReference')
         cpu['startupDiagnostics']['reportedFlashAttentionResolved'] = False
@@ -418,7 +415,6 @@ class ReviewFixTests(unittest.TestCase):
             (normal if role == 'normal' else cpu)['startupDiagnostics'] = None
             self.incomplete(normal=normal, cpu=cpu, fragment=f'{role}:flash-attention-not-captured')
 
-    # S4
     def test_retention_flag_follows_t1_retention(self):
         for report in (arm('Normal'), arm('CpuReference')):
             report['t1']['renderedPromptRetained'] = False
@@ -431,7 +427,6 @@ class ReviewFixTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(_with(arm('Normal'), False, flag=True), arm('CpuReference'))
 
-    # S5
     def test_historical_body_pin_must_be_verified_in_both_arms(self):
         for role, key in (('normal', 'normal'), ('cpu', 'cpu')):
             normal, cpu = arm('Normal'), arm('CpuReference')
@@ -441,7 +436,6 @@ class ReviewFixTests(unittest.TestCase):
         del cpu['historicalBodyPinVerified']
         self.incomplete(cpu=cpu, fragment='cpu:historical-body-pin-not-verified')
 
-    # S10
     def test_g1_g2_disagreement_within_an_arm_is_incomplete(self):
         cpu = arm('CpuReference', g1='64', g2='65')
         self.incomplete(cpu=cpu, fragment='cpu:g1-g2-disagree')
@@ -462,7 +456,6 @@ class ReviewFixTests(unittest.TestCase):
         self.assertEqual(first['cpuDigitRanking'], ['7', '6'])
         self.assertIn('first-position top-1 agreement only', result['top1OnlyNote'])
 
-    # N8
     def test_malformed_positions_and_boolean_numbers_are_rejected(self):
         mutations = (
             lambda r: r['g2']['positions'].__setitem__(0, 'x'),

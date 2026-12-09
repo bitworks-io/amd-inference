@@ -8,7 +8,7 @@ Set-StrictMode -Version 2
 $root = Split-Path $PSScriptRoot -Parent
 
 # ======================================================================================================================
-# PR 4a Task 7 (T5): the dialog call-site table, pinned on every platform (this part runs before the Windows-only skip below).
+# The dialog call-site table, pinned on every platform (this part runs before the Windows-only skip below).
 # The table is the hand-copied box key table of the plan's Global Constraints (never derived from the product's key plan), one row per classic ShowUiMessageBox
 # call site. It is checked against the classic AST (the arguments of every call), against Get-FastLlmUiDialogKeyPlan, and against the two forms' key targets.
 # ======================================================================================================================
@@ -148,8 +148,8 @@ function Invoke-PagesBoxTablePins([string]$UiPath) {
     $keptTable = @($table | Where-Object { -not $_.ContainsKey('Link') })
     $keptCalls = @($calls | Where-Object { -not ([string]$_['Site']).StartsWith('ShowLicenseSettingConfirm|') -and -not ([string]$_['Site']).StartsWith('ShowComponentConsent|') })
     Check-BoxPin ($keptCalls.Count -eq 16) 'P41 pin: fast-llm-ui.ps1 has exactly 16 ShowUiMessageBox call sites outside the two licence dialogs' "found=$($keptCalls.Count) expected=16"
-    Check-BoxPin ($keptTable.Count -eq 16) 'P41 pin: the T5 table has 16 rows for them' "rows=$($keptTable.Count) expected=16"
-    Check-BoxPin (@($table | Where-Object { $_.ContainsKey('Link') }).Count -eq 2) 'P41 pin: the T5 table has the two licence link rows (license-setting, license-consent)' ''
+    Check-BoxPin ($keptTable.Count -eq 16) 'P41 pin: the call-site table has 16 rows for them' "rows=$($keptTable.Count) expected=16"
+    Check-BoxPin (@($table | Where-Object { $_.ContainsKey('Link') }).Count -eq 2) 'P41 pin: the call-site table has the two licence link rows (license-setting, license-consent)' ''
     foreach ($row in $keptTable) {
         $match = @($keptCalls | Where-Object { [string]$_['Site'] -ceq [string]$row.Site -and [string]$_['Caption'] -ceq [string]$row.Caption -and [string]$_['Buttons'] -ceq [string]$row.Buttons })
         Check-BoxPin ($match.Count -eq 1) "P41 pin: row $($row.Id) matches exactly one classic call (site, caption, buttons)" "site='$($row.Site)' caption='$($row.Caption)' buttons=$($row.Buttons) matches=$($match.Count)"
@@ -159,7 +159,7 @@ function Invoke-PagesBoxTablePins([string]$UiPath) {
     # every kept call is in the table (a new call site fails here)
     foreach ($c in $keptCalls) {
         $hit = @($table | Where-Object { [string]$_.Site -ceq [string]$c['Site'] -and [string]$_.Caption -ceq [string]$c['Caption'] -and [string]$_.Buttons -ceq [string]$c['Buttons'] })
-        Check-BoxPin ($hit.Count -eq 1) "P41 pin: the classic call at line $($c['Line']) ('$($c['Caption'])') is in the T5 table" "site='$($c['Site'])' buttons=$($c['Buttons']) rows=$($hit.Count)"
+        Check-BoxPin ($hit.Count -eq 1) "P41 pin: the classic call at line $($c['Line']) ('$($c['Caption'])') is in the call-site table" "site='$($c['Site'])' buttons=$($c['Buttons']) rows=$($hit.Count)"
     }
     # the two licence link-error boxes, on the fluent side: one box call in the shared link helper, the caption, the text of each dialog, the box's own default
     $consentSource = [System.IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.UiFluentConsent.ps1'))
@@ -220,15 +220,15 @@ function Invoke-PagesBoxTablePins([string]$UiPath) {
     $selfText = [System.IO.File]::ReadAllText($PSCommandPath)
     $stepsBlock = [regex]::Match($selfText, '(?s)\$script:steps = @\((.*?)\r?\n\)')
     Check-BoxPin ($stepsBlock.Success -and $stepsBlock.Groups[1].Value.Contains("'Invoke-P40-SignInNotice'") -and $stepsBlock.Groups[1].Value.Contains("'Invoke-P41-DialogKeys'")) 'P41 pin: the step list names Invoke-P40-SignInNotice and Invoke-P41-DialogKeys' "stepsBlockFound=$($stepsBlock.Success)"
-    # CI round 1: the suite loads the prerequisite file, which defines the helper the P41 loaded-check names (the Close FastLLM handler's guard)
+    # The suite loads the prerequisite file, which defines the helper the P41 loaded-check names (the Close FastLLM handler's guard)
     Check-BoxPin ($selfText.Contains(". (Join-Path `$root 'src/FastLlm.UiPrerequisite.ps1')") -and ([System.IO.File]::ReadAllText((Join-Path $root 'src/FastLlm.UiPrerequisite.ps1'))).Contains('function Test-FastLlmUiVcActionAllowed')) 'P41 pin: the suite dot-sources the file that defines Test-FastLlmUiVcActionAllowed'
 }
 
 # ======================================================================================================================
-# PR 4b Task B3 (P42): the seven fluent dialogs of 4b (licence setting, component consent, exact model consent, VC++ review, setup check, recipe chooser, the save prompt),
+# P42: the seven fluent dialogs (licence setting, component consent, exact model consent, VC++ review, setup check, recipe chooser, the save prompt),
 # pinned on every platform. The hand table below is checked against the classic AST (the form's AcceptButton, CancelButton and every button's DialogResult and caption),
 # against the fluent function (its New-FastLlmUiFluentDialog -Enter and -Escape ids, its button table and the string table the captions come from), and against the
-# reveal and tray rules. The save prompt has no classic form in this file (the 3c WinForms prompt it replaces is gone), so its row is pinned to the ruled targets only.
+# reveal and tray rules. The save prompt has no classic form in this file (the WinForms prompt it replaces is gone), so its row is pinned to the agreed targets only.
 # ======================================================================================================================
 function Get-PagesDialogTable {
     return @(
@@ -413,7 +413,7 @@ function Invoke-PagesDialogTablePins([string]$Root) {
     $table = @(Get-PagesDialogTable)
     $uiPath = Join-Path $Root 'fast-llm-ui.ps1'
     $text = Get-PagesFluentTextTable $Root
-    Check-BoxPin ($table.Count -eq 7) 'P42 pin: the dialog table has the seven 4b dialogs' "rows=$($table.Count) expected=7"
+    Check-BoxPin ($table.Count -eq 7) 'P42 pin: the dialog table has the seven fluent dialogs' "rows=$($table.Count) expected=7"
     Check-BoxPin ($text.Count -ge 40) 'P42 pin: the two fluent string tables were read from the source' "keys=$($text.Count)"
     foreach ($row in $table) {
         $id = [string]$row.Id
@@ -499,7 +499,7 @@ function Invoke-PagesDialogTablePins([string]$Root) {
 }
 
 # ======================================================================================================================
-# D1 (concept: keyboard reachability and tab order) for the seven fluent dialogs. The classic dialogs kept `$accept.TabStop=$false` out of the consent form; the
+# Keyboard reachability and tab order for the seven fluent dialogs. The classic dialogs kept `$accept.TabStop=$false` out of the consent form; the
 # fluent twin walks Tab through each dialog (step P44 below) and requires (a) every enabled button and check box (links are buttons) is visited, (b) the confirm
 # button is Focusable and a tab stop while enabled, (c) the walk comes back to the first stop. The pure judge of one walk and the source-level twin (the dialog host
 # keeps its Cycle navigation, no dialog source takes a button out of the tab order) run on every platform, with a control and mutants each.
@@ -595,11 +595,11 @@ Import-Module (Join-Path $root 'src/FastLlm.psm1') -Force
 . (Join-Path $root 'src/FastLlm.Components.ps1')
 . (Join-Path $root 'src/FastLlm.ServingSettings.ps1')
 . (Join-Path $root 'src/FastLlm.ConnectInfo.ps1')
-# PR 4a CI round 1 (named test change): the Close FastLLM row runs the FormClosing handler's own statement, and P41 checks Test-FastLlmUiVcActionAllowed is loaded.
+# The Close FastLLM row runs the FormClosing handler's own statement, and P41 checks Test-FastLlmUiVcActionAllowed is loaded.
 # The classic file dot-sources its prerequisite file next to the flow file; the suite loads it the same way.
 . (Join-Path $root 'src/FastLlm.UiPrerequisite.ps1')
 . (Join-Path $root 'src/FastLlm.UiFluentShell.ps1')
-# PR 4b (B3): the VC++ review and offer functions the setup check and the VC++ review read (the window script dot-sources this file too).
+# The VC++ review and offer functions the setup check and the VC++ review read (the window script dot-sources this file too).
 if ($null -eq (Get-Command -Name Format-FastLlmUiVcReview -ErrorAction SilentlyContinue)) { . (Join-Path $root 'src/FastLlm.UiPrerequisite.ps1') }
 
 # The real stop function exits the process, so a startup fault would end the suite silently: its text is kept for one check (P99), then a throwing one stands in.
@@ -649,7 +649,7 @@ function LaunchSideStep([string]$Step, [object[]]$Arguments) { if ($script:sideS
 function ShowConnectDialog { $script:connectDialogCalls++ }
 # The tray menu and reveal calls the driver-guidance dialog makes (fast-llm-ui.ps1 defines them); the suite records the tray calls.
 $script:trayAvailability = New-Object System.Collections.ArrayList
-# PR 4b (named test change): the reveal stub counts its calls (the reveal column of the 4b evidence table: five of the seven dialogs reveal the window).
+# The reveal stub counts its calls (five of the seven dialogs reveal the window).
 $script:revealCalls = 0
 function RevealUiForAction { $script:revealCalls++ }
 function SetTrayMenuAvailable([bool]$Available) { [void]$script:trayAvailability.Add($Available) }
@@ -666,7 +666,7 @@ foreach ($fnName in 'ShowUiSideResult', 'ShowDriverGuidance') {
 # $script:child, $script:vcBroker and $script:updateRun are defined by Initialize-ShellEnv (the shared harness).
 $script:selection = @()   # the side-step arguments the API check appends (fast-llm-ui.ps1 defines it)
 
-# ---- PR 3b Task 8: the Models page's orchestration stand-ins ----
+# ---- The Models page's orchestration stand-ins ----
 # The three Remove flows, the two list fills, ReadSelection and GetBarValue are the REAL functions of fast-llm-ui.ps1, taken by name with the PowerShell parser
 # (nothing else is run from that file), so the tests run the code that ships, the two refresh lines included. Everything those functions CALL is a script-scope
 # shadow below: the store, the operation lock, the picker, the settings writer and the three dialogs. All of them append to ONE ordered log.
@@ -695,7 +695,7 @@ $script:barValues = @('auto', 'on', 'off')
 $script:realConfirmText = ${function:Get-FastLlmModelRemovalConfirmationText}
 $script:realRefusalText = ${function:Get-FastLlmModelRemovalRefusalText}
 $script:p22Missing = @()
-# PR 4a (named test change): the classic functions below call ShowUiMessageBox (the confirmation seam), so the real seam function is taken from fast-llm-ui.ps1 too.
+# The classic functions below call ShowUiMessageBox (the confirmation seam), so the real seam function is taken from fast-llm-ui.ps1 too.
 # $script:uiDialogView is $null as in the classic file until the shell registers the fluent view table (Initialize-FastLlmUiFluentShell sets it).
 $script:uiDialogView = $null
 foreach ($fnName in 'ShowUiMessageBox', 'InvokeUiUpdate', 'InvokeUiReinstall', 'ContinueSupportBundle', 'RemoveModelFromWindow', 'RemoveLeftoversFromWindow', 'RemoveComponentFromWindow', 'FillModelsPanel', 'FillComponentsPanel', 'ReadSelection', 'GetBarValue') {
@@ -704,7 +704,7 @@ foreach ($fnName in 'ShowUiMessageBox', 'InvokeUiUpdate', 'InvokeUiReinstall', '
     if ($null -eq $def) { $script:p22Missing += $fnName; continue }
     . ([scriptblock]::Create([string]$def.Extent.Text))
 }
-# PR 4a (T5): a recording wrapper over the real seam function. Every call goes to the real ShowUiMessageBox (so the fluent view table and the fluent box run exactly as
+# A recording wrapper over the real seam function. Every call goes to the real ShowUiMessageBox (so the fluent view table and the fluent box run exactly as
 # in the window) and its arguments and answer are kept in $script:boxCalls, so a step can say what the classic caller received.
 $script:boxCalls = New-Object System.Collections.ArrayList
 $script:realShowBox = ${function:ShowUiMessageBox}
@@ -805,7 +805,7 @@ function Update-FastLlmUiFluentComponentsList {
     & $script:origComponentsList
 }
 
-# ---- PR 3c Task 6: the Settings page's orchestration stand-ins ----
+# ---- The Settings page's orchestration stand-ins ----
 # Everything Save, Create a new key, the sign-in toggle and the three Components toggles CALL is a file-level shadow below (the real registry, the real key store
 # and the real settings files are never touched). The REAL code under test is taken by name from fast-llm-ui.ps1 with the PowerShell parser: NewUiApiKey and
 # ShowLicenseSettingConfirm (functions), and the wiring statements of the update, experimental and licence boxes and of settingsButton.Add_Click. The effect log
@@ -846,7 +846,7 @@ foreach ($fnName in 'NewUiApiKey', 'ShowLicenseSettingConfirm') {
     if ($null -eq $def) { $script:p30Missing += $fnName; continue }
     . ([scriptblock]::Create([string]$def.Extent.Text))
 }
-# ---- PR 4b Task B3: the classic callers of the seven 4b dialogs ----
+# ---- The classic callers of the seven fluent dialogs ----
 # The six classic functions below are the real ones of fast-llm-ui.ps1 (taken by name with the parser): each begins with its dispatch line, so with the fluent view table
 # registered it returns what the fluent dialog returns, exactly as in the window. ContinueWithChosenRecipe is the real consumer of the chooser's row and of the component
 # consent's answer. Everything they call that is not in src (the launcher, the VC++ lookups) is a stub below that records.
@@ -868,7 +868,7 @@ function BeginChosenRecipe($Row) { [void]$script:p42Begin.Add([string]$Row.id) }
 function GetVcCandidate { return $script:p42Candidate }
 function GetVcInstallDecision($Inventory, $Candidate) { return [string]$script:p42InstallDecision }
 # Start-Process state for the dialogs' link handlers. A link handler is a .GetNewClosure() block made by a function this suite dot-sources, and it resolves
-# Start-Process through the SUITE's script scope: it reaches the script-scope recorder below (Task 7), never a global function. CI showed this: a global
+# Start-Process through the SUITE's script scope: it reaches the script-scope recorder below, never a global function. CI showed this: a global
 # throwing stub was never called. So that one recorder counts every call and throws while Block is on. Block is on only inside the steps that click a link.
 $global:FastLlmTestStartProcess = @{ Block = $false; Calls = 0 }
 
@@ -983,14 +983,14 @@ function Invoke-P0-ShellStart {
     # The real wiring of fast-llm-ui.ps1 (its `$connectButton.Add_Click` line), a plain scriptblock that calls the file-level stub. Home's Connect an app row has no
     # Event, so only a raised adapter Click can reach it: P2 asserts it stays at 0 while the page is registered, and proves with a control that the counter can move.
     $script:connectButton.Add_Click({ try { ShowConnectDialog } catch { ShowFailure $_.Exception.Message } })
-    # The same real-shaped wiring for the buttons whose classic click opens a dialog (Task 8 counts them: Switch, Downloaded models and Components never open one from
+    # The same real-shaped wiring for the buttons whose classic click opens a dialog (the keyboard steps count them: Switch, Downloaded models and Components never open one from
     # the Fluent pages) and for Choose another setup (StartRecipeList), plus the BAR box's real SelectedIndexChanged statement taken from fast-llm-ui.ps1.
     $script:switchButton.Add_Click({ try { ShowUiSwitchPicker } catch { ShowFailure $_.Exception.Message } })
     $script:modelsButton.Add_Click({ try { ShowModelsWindow } catch { ShowFailure $_.Exception.Message } })
     $script:componentsButton.Add_Click({ try { ShowComponentsWindow } catch { ShowFailure $_.Exception.Message } })
     $script:chooseButton.Add_Click({ try { StartRecipeList } catch { ShowFailure $_.Exception.Message } })
     if ($script:barWiringText -ne '') { . ([scriptblock]::Create($script:barWiringText)) }
-    # PR 3c: the REAL wiring statements of the three Components toggles (their confirmations, mirroring and reverts) and of the classic Settings button, attached to
+    # The REAL wiring statements of the three Components toggles (their confirmations, mirroring and reverts) and of the classic Settings button, attached to
     # the adapters the shell made. The Settings button's Click opens today's dialog: it is a counter here and must stay 0 while the page is used (P30).
     foreach ($target in '$updateBox', '$experimentalBox', '$licenseBox', '$settingsButton') {
         # Dot-sourced from a file, so $PSScriptRoot inside the licence handler is a real folder (a [scriptblock]::Create block has none, and its Join-Path throws; the stub ignores the path).
@@ -1011,8 +1011,8 @@ function Invoke-P0-ShellStart {
 
 # P-steps for the later tasks go here, in order (each is a function named Invoke-P<n>-<Name> that returns early when $script:shellOk is false):
 # P-SLOT task 5 filled below: P1, P2, P6, P14
-# ---- Task 5: the page host, the navigation, the page status line ----
-# Tools and Connect do not exist yet (Tasks 6 and 7 register the real pages). These steps register minimal test-only pages for them when the shell
+# ---- The page host, the navigation, the page status line ----
+# Tools and Connect do not exist yet (until their real pages are registered). These steps register minimal test-only pages for them when the shell
 # has not, so the host is tested with Home plus a page that is not Home. Each hook records what ran.
 $script:pageEvents = New-Object System.Collections.ArrayList
 $script:pagesLeaveAnswer = $true
@@ -1105,8 +1105,8 @@ function Invoke-P1-PageHostAndNav {
     }
     Check ($mismatch.Count -eq 0) 'P1 a pane item is enabled exactly when a page is registered for it' ("mismatch=" + ($mismatch -join ','))
     Check ([bool](Get-NavEntry 'NavHome')['Item'].IsEnabled) 'P1 Home is enabled' ''
-    # PR 3c (named test change): every pane item has a registered page now, so EVERY item is enabled and none carries the coming-later tooltip or help text.
-    # (3b left Settings disabled here.) The disabled branch of Set-FastLlmUiFluentNavTip stays as the fail-safe for an unregistered page, tested below with a scratch item.
+    # Every pane item has a registered page now, so EVERY item is enabled and none carries the coming-later tooltip or help text.
+    # (Settings was once disabled here.) The disabled branch of Set-FastLlmUiFluentNavTip stays as the fail-safe for an unregistered page, tested below with a scratch item.
     Check ([bool](Get-NavEntry 'NavModels')['Item'].IsEnabled -and $null -eq (Get-NavEntry 'NavModels')['Item'].ToolTip) 'P1 Models is enabled in the pane and carries no coming-later tooltip' "enabled=$((Get-NavEntry 'NavModels')['Item'].IsEnabled) tip='$((Get-NavEntry 'NavModels')['Item'].ToolTip)'"
     $disabledNow = @(@($f.NavItems) | Where-Object { -not [bool]$_['Item'].IsEnabled -or -not [bool]$_['Enabled'] } | ForEach-Object { [string]$_['Id'] })
     Check ($disabledNow.Count -eq 0 -and @($f.NavItems).Count -eq 5) 'P1 every pane item (five) is enabled' "disabled=[$($disabledNow -join ',')] items=$(@($f.NavItems).Count)"
@@ -1151,7 +1151,7 @@ function Invoke-P1-PageHostAndNav {
     $script:pageEvents.Clear()
     $r2 = Set-FastLlmUiFluentPage -Id 'Tools'
     Check (@($r2).Count -eq 1 -and $r2 -and $script:pageEvents.Count -eq 0) 'P1 the current page does nothing (no Leave, no Enter)' "events=$($script:pageEvents -join ',')"
-    # PR 3c: Settings is registered now, so a scratch id stands for the unregistered page
+    # Settings is registered now, so a scratch id stands for the unregistered page
     $r3 = Set-FastLlmUiFluentPage -Id 'ProbeUnregistered'
     Check (@($r3).Count -eq 1 -and $r3 -is [bool] -and -not $r3 -and (Get-FastLlmUiFluentCurrentPage) -ceq 'Tools') 'P1 an unregistered page (a scratch id) returns false and changes nothing' "value=$r3"
     $r4 = Set-FastLlmUiFluentPage -Id 'Connect'
@@ -1221,7 +1221,7 @@ function Invoke-P1-PageHostAndNav {
     Check-NoExceptions 'P1'
 }
 
-# ---- PR 3b Task 7: the Activity header's Copy full output button (the lead's flagged risk: Expander.Tag hosting) ----
+# ---- The Activity header's Copy full output button (the known risk: Expander.Tag hosting) ----
 # Run early (right after P1). Every check name starts with "P16 ACTIVITY-COPY-TAG" so the CI line is easy to find. If a check here fails, change the one
 # value $script:FastLlmUiFluentActivityCopySlot in src/FastLlm.UiFluentHome.ps1 from 'Tag' to 'Body' (the plan's fallback slot) and rerun.
 $script:activityCopyEvents = New-Object System.Collections.ArrayList
@@ -1293,7 +1293,7 @@ function Invoke-P16-ActivityCopyHeader {
     Check-NoExceptions 'P16'
 }
 
-# Home's Switch and Change go to Models once that page is registered (Task 6 registers it); until then Switch raises today's adapter click and Change does nothing.
+# Home's Switch and Change go to Models once that page is registered; until then Switch raises today's adapter click and Change does nothing.
 $script:homeSwitchAdapterClicks = 0
 function Add-HomeSwitchAdapterClick { $script:homeSwitchAdapterClicks++ }
 function Invoke-P17-HomeSwitchAndChange {
@@ -1407,7 +1407,7 @@ function Invoke-P14-TrayRestore {
     Check-NoExceptions 'P14'
 }
 
-# ---- Task 6: the Tools page ----
+# ---- The Tools page ----
 $script:toolsClicks = New-Object System.Collections.ArrayList
 function Add-ToolsClick([string]$Name) { [void]$script:toolsClicks.Add($Name) }
 function Get-ToolsClickCount([string]$Name) { return @($script:toolsClicks.ToArray() | Where-Object { $_ -ceq $Name }).Count }
@@ -1613,7 +1613,7 @@ function Invoke-P5-GreyedReasons {
     Check-NoExceptions 'P5'
 }
 
-# ---- Task 7: the Connect page ----
+# ---- The Connect page ----
 # The orchestration reads the Connect page makes when it opens are shadowed with fixtures, and the clipboard wrapper and Start-Process record instead of acting.
 $script:connectFixture = $null
 $script:connectKeyRow = $null
@@ -1966,7 +1966,7 @@ function Invoke-P10-ConnectApiCheck {
     Check-NoExceptions 'P10'
 }
 
-# ---- Task 8: the keyboard, the control view and the first-time dialogs ----
+# ---- The keyboard, the control view and the first-time dialogs ----
 function Get-PagesTabWalk($NavItem) {
     $win = $script:FastLlmUiFluent.Window
     $null = $win.Activate()
@@ -2050,7 +2050,7 @@ function Invoke-P11-TabWalk {
         Check ($namedStops -ccontains $want) "P11 the Models walk has a stop named $want" "stops=[$($namedStops -join ' | ')]"
     }
     $null = Reset-ModelsFixture
-    # Settings (PR 3c): the walk from its pane item (the second list) reaches the page; every stop is named; the spin buttons are not stops; the footer comes last
+    # Settings: the walk from its pane item (the second list) reaches the page; every stop is named; the spin buttons are not stops; the footer comes last
     $null = Open-SettingsPage
     Invoke-Pump 200
     $walk = Get-PagesTabWalk $els.NavSettings
@@ -2177,7 +2177,7 @@ function Invoke-P12-ControlView {
 }
 
 # A dialog or box shown over the real window: its owner (GW_OWNER) must be the WPF window handle, the window is disabled while it is up, and the box ladder closes it.
-# PR 4a (named test change): the probe takes the id to press and the path the box must have. The side result and the driver guidance are WPF dialogs now and have
+# The probe takes the id to press and the path the box must have. The side result and the driver guidance are WPF dialogs now and have
 # one button, Close (id 'Close': Cancel does not exist there and would only close at the last rung); the SaveFileDialog is still a Win32 box (id 2, 'win32').
 function Invoke-PagesOwnerProbe([string]$Tag, [string]$Caption, [scriptblock]$Show, $ButtonId = 2, [string]$ExpectPath = 'win32') {
     $hwnd = [System.Windows.Interop.WindowInteropHelper]::new($script:FastLlmUiFluent.Window).Handle
@@ -2281,7 +2281,7 @@ function Invoke-P15-RealTableOrder {
 }
 
 # ======================================================================================================================
-# PR 3b Task 8: the Models page (P20 to P25). Every check name starts with its step id. The stubs are at the top of the file.
+# The Models page (P20 to P25). Every check name starts with its step id. The stubs are at the top of the file.
 # ======================================================================================================================
 $script:p21Events = @{ bar = 0; model = 0; path = 0; barElement = 0 }
 $script:p21Attached = $false
@@ -2353,7 +2353,7 @@ function Get-ModelsRowTexts($Panel) {
 function Get-ModelsLogText { return (@($script:modelsLog.ToArray()) -join ',') }
 function Get-ModelsUiMessage([string]$Which) { return [string]$script:FastLlmUiFluent['Models'][$Which].Text }
 
-# Finds a message box by its caption, records its text, then answers it. PR 4a (named test change): the box is now a WPF dialog in fluent mode, so Mode 'click'
+# Finds a message box by its caption, records its text, then answers it. The box is now a WPF dialog in fluent mode, so Mode 'click'
 # is the harness answerer Start-BoxAnswer (WPF and Win32 ladder, path recorded; ButtonId 6 = Yes, fallback IDNO) and Mode 'enter' presses Enter on either kind:
 # a posted VK_RETURN (PostKey on a Win32 box; the activated WPF dialog's PreviewKeyDown for a WPF one), and only if the box is still open 1.5 s later it presses No
 # so the suite cannot hang: St['fellBack'] then says Enter did not close it. After 6 s a still-open box is stopped (St['hardStop']). St['path'] is 'wpf' or 'win32'.
@@ -2421,7 +2421,7 @@ function Invoke-ModelsBoxClick($Button, [string]$Caption, [string]$Mode, [hashta
     try { $Button.RaiseEvent((New-ShellClick $Button ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
     finally { $timer.Stop() }
     Invoke-Pump 300
-    # PR 4a (named test change): every Remove confirmation of this helper is a WPF dialog in fluent mode, never a Win32 message box
+    # Every Remove confirmation of this helper is a WPF dialog in fluent mode, never a Win32 message box
     Check ([string]$St['path'] -ceq 'wpf') "P22 the '$Caption' box ($Mode) is a WPF dialog, not a Win32 box" ("path='$($St['path'])' expected='wpf' " + (Get-ModelsBoxDetail $St))
 }
 function Get-ModelsBoxDetail([hashtable]$St) {
@@ -2782,7 +2782,7 @@ function Invoke-P22-RemoveFlows {
     $wantTextA = ConvertTo-ModelsPlainBoxText ([string](& $script:realConfirmText -DisplayName ([string]$a.name) -SizeBytes $script:modelSizeA))
     $wantTextB = ConvertTo-ModelsPlainBoxText ([string](& $script:realConfirmText -DisplayName ([string]$b.name) -SizeBytes $script:modelSizeB))
     Check ((ConvertTo-ModelsPlainBoxText ([string]$boxA['text'])) -ceq $wantTextA -and (ConvertTo-ModelsPlainBoxText ([string]$boxB['text'])) -ceq $wantTextB) 'P22 each box text is Get-FastLlmModelRemovalConfirmationText for its model' "A=$(Get-ModelsBoxDetail $boxA) B=$(Get-ModelsBoxDetail $boxB) wantA='$wantTextA' wantB='$wantTextB'"
-    Check ([string]$boxA['path'] -ceq 'wpf' -and [string]$boxB['path'] -ceq 'wpf') 'P22 both Remove model confirmations are WPF dialogs, not Win32 boxes (PR 4a)' "A path='$($boxA['path'])' B path='$($boxB['path'])' expected='wpf'"
+    Check ([string]$boxA['path'] -ceq 'wpf' -and [string]$boxB['path'] -ceq 'wpf') 'P22 both Remove model confirmations are WPF dialogs, not Win32 boxes' "A path='$($boxA['path'])' B path='$($boxB['path'])' expected='wpf'"
     Check ($boxA['found'] -and -not $boxA['hardStop'] -and $boxB['found'] -and -not $boxB['hardStop']) 'P22 both confirmation boxes appeared and were answered within 6 s' "A=$(Get-ModelsBoxDetail $boxA) B=$(Get-ModelsBoxDetail $boxB)"
     # A stale click on A's old button: not-installed text, one rebuild, no confirmation, no lock, no remove
     Reset-ModelsCounters
@@ -3010,7 +3010,7 @@ function Invoke-P25-DisabledRows {
 }
 
 # ======================================================================================================================
-# PR 3c Task 6: the Settings page (P30 to P36). Every check name starts with its step id. The stand-ins are at the top of the file (the "Settings page's
+# The Settings page (P30 to P36). Every check name starts with its step id. The stand-ins are at the top of the file (the "Settings page's
 # orchestration stand-ins" block); the effect log holds only the writes, in call order.
 # ======================================================================================================================
 $script:p35Attached = $false
@@ -3059,7 +3059,7 @@ function Open-SettingsPage([hashtable]$Fixture = @{}) {
 # box or form by its caption: press button Id, then the ladder BM_CLICK id, WM_COMMAND id, WM_COMMAND Fallback, WM_CLOSE; with Key, post that key first and press
 # Fallback at 1.5 s), and the last step @{ Kind = 'watch' } which answers anything the case did NOT expect (Cancel on a prompt, OK on a box) and counts it, so an
 # unexpected modal can never hang the suite. Each found dialog leaves a record in $St['recs'].
-# ---- PR 4a (named test change): the box answerers meet WPF dialogs ----
+# ---- The box answerers meet WPF dialogs ----
 # In fluent mode every routed message box is a WPF Window (Show-FastLlmUiFluentMessageBox), so the Win32-only ladders below (FindWindowByTitle, GetDlgItem, BM_CLICK,
 # WM_COMMAND, WM_CLOSE) would never close it, and a YesNo dialog refuses WM_CLOSE. These file-level helpers give each answerer a WPF branch; the Win32 branch stays for
 # the native forms (the licence confirmation, the WinForms prompt, the SaveFileDialog). A WPF dialog is found below the main window, else by its title through HwndSource.
@@ -3137,7 +3137,7 @@ function New-PagesWpfRec($Wnd, [string]$Caption, [IntPtr]$MainHwnd) {
     $dh = [System.Windows.Interop.WindowInteropHelper]::new($Wnd).Handle
     $focus = ''
     try { $fe = [System.Windows.Input.FocusManager]::GetFocusedElement($Wnd); if ($null -ne $fe) { $focus = $fe.GetType().Name + ':' + [string]$fe.Name } } catch { $null = $_ }
-    # PR 4b (named test change): the record also says which window owns the dialog and whether that owner is disabled while the dialog is open (a link-error box over a dialog).
+    # The record also says which window owns the dialog and whether that owner is disabled while the dialog is open (a link-error box over a dialog).
     $ownerTitle = ''
     $ownerEnabled = $true
     try { $ownerWindow = $Wnd.Owner; if ($null -ne $ownerWindow) { $ownerTitle = [string]$ownerWindow.Title; $ownerEnabled = [bool]$script:native::IsWindowEnabled([System.Windows.Interop.WindowInteropHelper]::new($ownerWindow).Handle) } } catch { $null = $_ }
@@ -3148,7 +3148,7 @@ function New-PagesWpfRec($Wnd, [string]$Caption, [IntPtr]$MainHwnd) {
         Focus = $focus; Rung = ''; FellBack = $false; Closed = $false; Id = [long][System.Runtime.CompilerServices.RuntimeHelpers]::GetHashCode($Wnd) }
 }
 
-# PR 4b (named test change): the Settings save prompt is a fluent dialog on the dialog host, so the three WinForms helpers that found it in Application.OpenForms and read its
+# The Settings save prompt is a fluent dialog on the dialog host, so the three WinForms helpers that found it in Application.OpenForms and read its
 # controls (Find-SettingsPrompt, Get-SettingsPromptButton, Get-SettingsPromptInfo) are gone. A dialog is the prompt when it has a DontSave button (the message box with the same
 # caption has none). Its facts are read from the dialog's own tables: the body is the TextBlock (Els Body), the caption of a button is its automation name.
 function Test-PagesIsSavePrompt($Wnd) {
@@ -3224,7 +3224,7 @@ function Start-SettingsDialogs([object[]]$Steps, [hashtable]$St) {
             return
         }
         if ($kind -ceq 'act') {
-            # PR 4b (new step kind): once the dialog with this caption has been up for 150 ms, run Do ($Dialog window, $St) one time and go on to the next step at once, with
+            # Once the dialog with this caption has been up for 150 ms, run Do ($Dialog window, $St) one time and go on to the next step at once, with
             # the dialog still open (select a row, tick the boxes, post a link click). With Closes, the step waits for the dialog to go (Fallback is the button pressed after 1.5 s).
             $wb = & $findWpf $wpf ([string]$step['Caption'])
             if ($null -ne $wb) {
@@ -3256,7 +3256,7 @@ function Start-SettingsDialogs([object[]]$Steps, [hashtable]$St) {
             return
         }
         if ($kind -ceq 'prompt') {
-            # PR 4b (named test change): the Settings save prompt is a WPF dialog on the dialog host (caption 'FastLLM settings', told apart from the message box of the same
+            # The Settings save prompt is a WPF dialog on the dialog host (caption 'FastLLM settings', told apart from the message box of the same
             # caption by its DontSave button), found like any fluent dialog. The record has the fields the WinForms record had, plus the path.
             $pw = & $findWpf $wpf 'FastLLM settings'
             if ($null -ne $pw -and -not (& $isPrompt $pw)) { $pw = $null }
@@ -3364,7 +3364,7 @@ function Start-SettingsDialogs([object[]]$Steps, [hashtable]$St) {
                 elseif ($age -ge 1500 -and -not [bool]$loc['fell']) {
                     $loc['fell'] = $true
                     $rec['FellBack'] = $true
-                    # PR 4b (named test change): Fallback and Id may be a custom button id (a fluent dialog's own, such as Cancel or Later) as well as a Win32-style number
+                    # Fallback and Id may be a custom button id (a fluent dialog's own, such as Cancel or Later) as well as a Win32-style number
                     $fbv = $step['Fallback']
                     if ($null -ne $fbv -and [string]$fbv -cne '' -and [string]$fbv -cne '0') { $rec['Rung'] = 'key did not close it; button fallback'; $null = & $pressBtn (& $wpfButton $wb $fbv) 0 }
                     else { $rec['Rung'] = 'key did not close it; stop'; & $wpfStop $wb }
@@ -3468,8 +3468,8 @@ function Get-SettingsRec([hashtable]$D, [int]$Index) {
     if ($Index -lt $D['recs'].Count) { return $D['recs'][$Index] }
     return @{ Found = $false; Kind = 'missing' }
 }
-# PR 4a (named test change): a clean run is also one where every message box was a WPF dialog. In fluent mode no Win32 message box may appear.
-# PR 4b (named test changes): (1) the 4a exemption for the licence confirmation caption is gone, because that dialog is now a fluent dialog on the host too, so a WinForms
+# A clean run is also one where every message box was a WPF dialog. In fluent mode no Win32 message box may appear.
+# Two more rules: (1) the earlier exemption for the licence confirmation caption is gone, because that dialog is now a fluent dialog on the host too, so a WinForms
 # licence form would fail here; (2) a save prompt record must be a WPF dialog as well (its WinForms form is gone). The only native window left in these steps is the
 # SaveFileDialog after the support bundle box, which a step marks Native.
 function Test-SettingsRecClean([hashtable]$D) {
@@ -4081,7 +4081,7 @@ function Invoke-P38-SettingsAdditions {
     $timer = Start-SettingsDialogs @((New-SettingsWatch)) $d
     try { $r = @(Invoke-FastLlmUiFluentSettingsSave); Invoke-Pump 50 } finally { $timer.Stop() }
     Check ($r.Count -eq 1 -and $r[0] -and (Get-P38Bound) -ceq 'Embeddings' -and [string]$script:setLastNew['Embeddings'] -ceq 'off' -and (Test-SettingsRecClean $d)) 'P38 unticking a saved-on box and saving passes exactly -Embeddings off (not the port)' "bound=$(Get-P38Bound) log=$(Get-SettingsLogText)"
-    Check ($els.SettingsEmbeddingsGroup.Visibility -eq $hidden -and $els.SettingsEmbeddingsBox.IsChecked -eq $false -and -not [bool]$st['Dirty'] -and [int]$script:setProbeCalls['emb'] -eq $probesBefore.emb + 3) 'P38 after that Save the page is reloaded without reading the probes again, and with the saved value now off and no model available the Embeddings rows are hidden (A4)' "group=$($els.SettingsEmbeddingsGroup.Visibility) emb=$($script:setProbeCalls['emb']) want=$($probesBefore.emb + 3)"
+    Check ($els.SettingsEmbeddingsGroup.Visibility -eq $hidden -and $els.SettingsEmbeddingsBox.IsChecked -eq $false -and -not [bool]$st['Dirty'] -and [int]$script:setProbeCalls['emb'] -eq $probesBefore.emb + 3) 'P38 after that Save the page is reloaded without reading the probes again, and with the saved value now off and no model available the Embeddings rows are hidden' "group=$($els.SettingsEmbeddingsGroup.Visibility) emb=$($script:setProbeCalls['emb']) want=$($probesBefore.emb + 3)"
     # the probes are read on Enter only, never on a tick
     $callsBeforeTicks = @{ emb = [int]$script:setProbeCalls['emb']; long = [int]$script:setProbeCalls['long'] }
     for ($i = 0; $i -lt 3; $i++) { Invoke-FastLlmUiFluentTick; Invoke-Pump 30 }
@@ -4126,7 +4126,7 @@ function Invoke-P38-SettingsAdditions {
     $logical = [System.Windows.Input.FocusManager]::GetFocusedElement($win)
     Check ($els.SettingsEmbeddingPortGroup.Visibility -eq $hidden -and [object]::ReferenceEquals($logical, $els.SettingsEmbeddingsBox) -and -not [bool]$st['Dirty']) 'P38 ticking and unticking from the box leaves the focus on the box, the row collapsed and the page clean again' "portGroup=$($els.SettingsEmbeddingPortGroup.Visibility) focus=$(if ($null -ne $logical) { $logical.GetType().Name + ':' + $logical.Name } else { 'none' }) dirty=$($st['Dirty'])"
 
-    # C. A3: the same port as the server's. The message shows at once (polite), Save is refused with no write and the edits stay, and changing the port clears the message.
+    # C. The same port as the server's. The message shows at once (polite), Save is refused with no write and the edits stay, and changing the port clears the message.
     $null = Open-SettingsPage @{ embAvail = $true }
     $st = Get-SettingsState
     $els.SettingsEmbeddingsBox.IsChecked = $true
@@ -4549,7 +4549,7 @@ function Invoke-P99-StartupFaults {
     finally { Set-Item -Path Function:\New-FastLlmUiXamlElement -Value $script:realXamlLoader }
     Check ($errModels -ceq 'startup stopped: xaml-parse') 'P99 an injected Models markup fault stops the startup with xaml-parse (text C, exit 3)' "error='$errModels'"
     Check ((${function:New-FastLlmUiXamlElement}).ToString() -ceq $script:realXamlLoader.ToString()) 'P99 the real XAML loader is restored after the Models fault' ''
-    # The same for the Settings page (PR 3c)
+    # The same for the Settings page
     function New-FastLlmUiXamlElement { param([string]$Name) if ($Name -ceq 'FastLlm.Settings') { throw 'Exception calling "Parse" with "1" argument(s): injected Settings markup fault' }; return (& $script:realXamlLoader -Name $Name) }
     Initialize-ShellEnv
     $errSettings = ''
@@ -4560,7 +4560,7 @@ function Invoke-P99-StartupFaults {
     Check-NoExceptions 'P99'
 }
 
-# ---- P40: the SignInNotice row of the shell message area (PR 4a Task 6, the #84 lines) ----
+# ---- P40: the SignInNotice row of the shell message area (the #84 lines) ----
 function Invoke-P40-SignInNotice {
     if (-not $script:shellOk) { return }
     $f = $script:FastLlmUiFluent
@@ -4631,7 +4631,7 @@ function Invoke-P40-SignInNotice {
     Check-NoExceptions 'P40'
 }
 
-# ---- P41: the T5 default-button test. Every routed call site (and the side result and the driver guidance), opened through its real classic caller ----
+# ---- P41: the default-button test. Every routed call site (and the side result and the driver guidance), opened through its real classic caller ----
 # One data table (Get-PagesBoxTable, pinned to the classic AST on every platform) drives it. For each row the dialog is opened through the classic caller and
 #   Enter is posted (the key plan's Enter target answers), then Escape (the Escape target answers, or a YesNo box stays open), then the close box is clicked
 #   (SC_CLOSE: it answers the Escape target, or a YesNo box refuses it). The first focus is read just before the key. A box that stays open is then answered No by the
@@ -4925,12 +4925,12 @@ function Invoke-P41-DialogKeys {
         Remove-PagesLinkWiring $undo
         $null = Set-FastLlmUiFluentPage -Id 'Home'
     }
-    # 2. The licence link error box (the two handlers) is owned by the main window in 4a: checked per row above (license-setting, license-consent); the list below names it.
+    # 2. The licence link error box (the two handlers) is owned by the main window: checked per row above (license-setting, license-consent); the list below names it.
     Write-Host 'INFO: P41 licence-link rows license-setting and license-consent check Owner = the main window handle in the enter phase'
     Check-NoExceptions 'P41'
 }
 
-# ---- P42: the T5 default-button test for the seven 4b dialogs (licence setting, component consent, exact model consent, VC++ review, setup check, recipe chooser, save prompt) ----
+# ---- P42: the default-button test for the seven fluent dialogs (licence setting, component consent, exact model consent, VC++ review, setup check, recipe chooser, save prompt) ----
 # One data table (Get-PagesDialogTable pins its targets to the classic AST on every platform) plus the Windows table below. For each dialog: Enter, then Escape, then the close box
 # (SC_CLOSE), each through the dialog's real classic caller; the first focus, the owner and its disabled state, the tray calls, the reveal count and the result (read from what the
 # caller received) are checked. The recipe chooser adds Enter with a selection and a double-click. A tray-hidden open runs the VC++ review with the main window hidden.
@@ -5161,7 +5161,7 @@ function Invoke-P42-DialogKeys {
     Check-NoExceptions 'P42'
 }
 
-# ---- P43: flow steps of the 4b dialogs: consent accept (every box ticked) and cancel, the licence setting accept, the setup check with each answer, the VC++ review (install and
+# ---- P43: flow steps of the fluent dialogs: consent accept (every box ticked) and cancel, the licence setting accept, the setup check with each answer, the VC++ review (install and
 # do later), the exact model consent (accept and cancel), and the link that fails to open inside the licence dialog and the component consent (the warning box is owned by the dialog).
 # The setup check, the VC++ review and the model consent run the real statements of fast-llm-ui.ps1 that consume their answers (taken by the parser); their callees are step stubs.
 function Get-P43Statements {
@@ -5341,7 +5341,7 @@ function Invoke-P43-DialogFlows {
     Check-NoExceptions 'P43'
 }
 
-# ---- P44: the Tab walk of the seven fluent dialogs (D1, keyboard reachability). Each dialog is opened through its real caller (the P42 openers), every required box is
+# ---- P44: the Tab walk of the seven fluent dialogs (keyboard reachability). Each dialog is opened through its real caller (the P42 openers), every required box is
 # ticked (the component consent), a row is selected (the chooser, so Choose is enabled), and Tab is walked from the first focus with the dialog's own focus navigation:
 # every enabled button and check box (links are buttons) must be visited, the confirm button must be Focusable and a tab stop, and the walk must come back to the
 # first stop (Cycle). The dialog is then answered with Escape. The failure detail lists the walk.
@@ -5502,7 +5502,7 @@ $tick.Interval = [TimeSpan]::FromMilliseconds(50)
 $script:tick = $tick
 $deadline = New-Object System.Windows.Threading.DispatcherTimer
 # 420 s: the Models steps (P20-P23) and the larger pages added since the 240 s figure took most of it on the slowest Windows CI runner.
-# 600 s (PR 3c): the Settings steps P30-P36 drive about forty modal dialogs (the save prompt, the message boxes, the confirmations), each found by a 50 ms timer, and
+# 600 s: the Settings steps P30-P36 drive about forty modal dialogs (the save prompt, the message boxes, the confirmations), each found by a 50 ms timer, and
 # the box ladder waits a full second per rung when a first answer does not land, so the suite needs room for them on the same slowest runner.
 $deadline.Interval = [TimeSpan]::FromSeconds(600)
 $script:deadline = $deadline

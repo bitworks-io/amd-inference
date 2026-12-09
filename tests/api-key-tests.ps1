@@ -156,7 +156,7 @@ $withKey = InModule { param($P, $S, $I, $K) Get-FastLlmEngineEnvironment -Plan $
 Check ($withKey.set['LLAMA_API_KEY'] -ceq $marker) '-ApiKeyHolder sets LLAMA_API_KEY'
 Check (@($withKey.remove) -ccontains 'LLAMA_API_KEY') '-ApiKeyHolder: an inherited LLAMA_API_KEY is still scrubbed first'
 Check (@($withKey.set.Keys | Where-Object { $_ -cne 'LLAMA_API_KEY' }) -join ',' -ceq 'APPDATA,PROGRAMDATA,PATH') '-ApiKeyHolder changes nothing else in the environment'
-# S2: a value llama-server would split or mangle is refused with a typed error that never carries the value.
+# A value llama-server would split or mangle is refused with a typed error that never carries the value.
 $badValues = @(($marker.Substring(0, 20) + ',' + $marker.Substring(21)), ('"' + $marker.Substring(1) + '"'), ($marker.Substring(0, 20) + ' ' + $marker.Substring(21)), ($marker + "`n"), ($marker + "`r`n"), 'fl-short', '')
 foreach ($bad in $badValues) {
     $holder = New-Holder $bad
@@ -172,7 +172,7 @@ Check ((Get-FailureCode { InModule { param($K) Get-FastLlmApiKeyId -ApiKeyHolder
 Check ((Get-FailureCode { InModule { param($K) Protect-FastLlmApiKey -ApiKeyHolder $K } @($marker) }) -ceq 'api-key-invalid') 'protect refuses a plain string'
 Check ((Get-FailureCode { InModule { param($B, $K) Invoke-FastLlmHttp -BaseUrl $B -Path '/props' -TimeoutMs 500 -ApiKeyHolder $K } @('http://127.0.0.1:1', $marker) }) -ceq 'api-key-invalid') 'the HTTP client refuses a plain string in place of a holder'
 Check ((Get-FailureCode { InModule { param($B, $K) Invoke-FastLlmHttp -BaseUrl $B -Path '/props' -TimeoutMs 500 -ApiKeyHolder $K } @('http://127.0.0.1:1', (New-Holder 'fl-short')) }) -ceq 'api-key-invalid') 'the HTTP client refuses a holder with a malformed key'
-# S3: no public key function takes the key as a plain [string] parameter.
+# No public key function takes the key as a plain [string] parameter.
 foreach ($fn in @('Get-FastLlmApiKeyId', 'Protect-FastLlmApiKey', 'Write-FastLlmApiKeyStore', 'Get-FastLlmEngineEnvironment', 'Initialize-FastLlmEngineStartInfo', 'Invoke-FastLlmHttp')) {
     $plainKeyParams = InModule { param($N) @((Get-Command $N).Parameters.Values | Where-Object { $_.Name -match '(?i)^(ApiKey|Key)$' }).Count } @($fn)
     Check ($plainKeyParams -eq 0) "$fn has no -ApiKey or -Key parameter (the key arrives only in a holder)"
@@ -336,7 +336,7 @@ try {
 }
 finally { Remove-Item -LiteralPath $leakRoot -Recurse -Force -ErrorAction SilentlyContinue }
 
-# ---- S4: a failed replace is reported truthfully and keeps its temporary file ----
+# ---- A failed replace is reported truthfully and keeps its temporary file ----
 $s4 = New-TempRoot
 Set-Protector $fakeProtector
 try {

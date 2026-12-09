@@ -103,7 +103,7 @@ class EngineSurfaceFixtureTests(unittest.TestCase):
             self.assertIn('LLAMA_API_KEY', fx['envNames'], tag)
 
     def test_secret_log_labels_recorded_for_every_tag(self):
-        # The labels feed the PowerShell check in tests/api-key-wiring-tests.ps1 (W1), which ties each one to IsSecretLine.
+        # The labels feed the PowerShell check in tests/api-key-wiring-tests.ps1 (the capture filter), which ties each one to IsSecretLine.
         for tag, fx in self.fixtures.items():
             self.assertTrue(fx['secretLogLabels'], tag)
             self.assertIn('api_keys', fx['secretLogLabels'], tag)
