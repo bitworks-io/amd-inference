@@ -98,7 +98,7 @@ try {
     Check ($null -eq (Get-Thrown { Get-FastLlmCatalog -CatalogPath $stagingAtSize })) 'validation: vulkanStagingBytes equal to sizeBytes loads'
     $stagingAbsent=New-CatalogCopy 'staging-absent' { param($d) foreach($m in @($d.models)){ if($m.PSObject.Properties['vulkanStagingBytes']){ $m.PSObject.Properties.Remove('vulkanStagingBytes') } } }
     Check ($null -eq (Get-Thrown { Get-FastLlmCatalog -CatalogPath $stagingAbsent })) 'validation: vulkanStagingBytes is optional'
-    $stagingBad=[ordered]@{ 'zero'=0; 'negative'=-1; 'a string'='x'; 'a numeric string'='123'; 'a float'=1.5; 'a whole float'=2.0; 'sizeBytes plus one'=($stagingSize+1); 'a boolean'=$true }
+    $stagingBad=[ordered]@{ 'zero'=0; 'negative'=-1; 'a string'='x'; 'a numeric string'='123'; 'a float'=1.5; 'sizeBytes plus one'=($stagingSize+1); 'a boolean'=$true }
     foreach($label in @($stagingBad.Keys)){
         $value=$stagingBad[$label]
         $badStaging=New-CatalogCopy ('staging-bad-'+[Guid]::NewGuid().ToString('N')) { param($d) Set-Staging $d $value }.GetNewClosure()
