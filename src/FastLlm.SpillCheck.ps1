@@ -173,10 +173,32 @@ function Find-FastLlmProcessAdapter {
     catch { return (& $none 'no-readings') }
 }
 
-# The sample to the status block { state, sharedMiB, dedicatedMiB, floorMiB, checkedAtUtc, error }. Pure.
+# The extra shared bytes the check tolerates for this start: { bytes; source }. Pure. With the Vulkan Resizable BAR mitigation on, a
+# verified engine uploads every weight through one host-visible staging buffer (as large as the largest tensor, never freed) that
+# counts as shared memory. The allowance is the catalog's per-model value; without all three conditions it is 0 (the strict floor).
+function Get-FastLlmSpillStagingAllowance {
+    param($Plan, $BarDecision)
+    $none = { param($source) [pscustomobject]@{ bytes = [uint64] 0; source = [string] $source } }
+    $effective = Get-FastLlmSpillValue $BarDecision 'effective'
+    if ($effective -isnot [string] -or $effective -cne 'on') { return (& $none 'mitigation-off') }
+    $engine = Get-FastLlmSpillValue $Plan 'engineVersion'
+    if ($engine -isnot [string] -or $engine -cnotin @($script:FastLlmVulkanBarVerifiedEngines)) { return (& $none 'engine-not-verified') }
+    $value = Get-FastLlmSpillValue (Get-FastLlmSpillValue $Plan 'model') 'vulkanStagingBytes'
+    if ($null -eq $value -or ($value -isnot [int] -and $value -isnot [long]) -or [long] $value -le 0) { return (& $none 'catalog-missing') }
+    return [pscustomobject]@{ bytes = [uint64] [long] $value; source = 'catalog' }
+}
+
+# The sample to the status block { state, sharedMiB, dedicatedMiB, floorMiB, checkedAtUtc, error, allowanceMiB, allowanceSource }. Pure.
+# -Allowance is the object above; absent or $null is 0 bytes, source 'mitigation-off' (the strict floor).
 function ConvertTo-FastLlmSpillCheck {
-    param($Sample, [datetime] $Now)
+    param($Sample, [datetime] $Now, $Allowance)
     $floor = [int] $script:FastLlmSpillFloorMiB
+    $allowanceBytes = [uint64] 0
+    $allowanceSource = 'mitigation-off'
+    if ($null -ne $Allowance) {
+        $allowanceBytes = [uint64] (Get-FastLlmSpillValue $Allowance 'bytes')
+        $allowanceSource = [string] (Get-FastLlmSpillValue $Allowance 'source')
+    }
     $state = 'unknown'
     $shared = $null
     $dedicated = $null
@@ -191,19 +213,20 @@ function ConvertTo-FastLlmSpillCheck {
         $shared = [math]::Round(([double] $sharedBytes) / 1048576, 1)
         $dedicated = [math]::Round(([double] $dedicatedBytes) / 1048576, 1)
         # The comparison is on bytes: exactly the floor is ok, one byte more is spilled.
-        if ([uint64] $sharedBytes -gt ([uint64] $floor * 1048576)) { $state = 'spilled' } else { $state = 'ok' }
+        if ([uint64] $sharedBytes -gt ([uint64] $floor * 1048576 + $allowanceBytes)) { $state = 'spilled' } else { $state = 'ok' }
     }
     return [pscustomobject][ordered]@{
         state = $state; sharedMiB = $shared; dedicatedMiB = $dedicated; floorMiB = $floor
         checkedAtUtc = $Now.ToUniversalTime().ToString('o'); error = $errorCode
+        allowanceMiB = [math]::Round(([double] $allowanceBytes) / 1048576, 1); allowanceSource = $allowanceSource
     }
 }
 
 # The detector step: the new block plus the event to log. The first result is 'spill-check'; later results log only a change of state
 # ('spill-check-changed'). Pure.
 function Step-FastLlmSpillCheck {
-    param($Previous, $Sample, [datetime] $Now)
-    $next = ConvertTo-FastLlmSpillCheck -Sample $Sample -Now $Now
+    param($Previous, $Sample, [datetime] $Now, $Allowance)
+    $next = ConvertTo-FastLlmSpillCheck -Sample $Sample -Now $Now -Allowance $Allowance
     $from = $null
     if ($null -ne $Previous) { $from = [string] (Get-FastLlmSpillValue $Previous 'state') }
     $eventName = $null
@@ -224,7 +247,7 @@ function Get-FastLlmSpillCheckEventFields {
 # The one scheduled tick of the post-Ready loop: $null when the check is not due, otherwise the detector step plus the next due time.
 # Never throws. The read is time-boxed (FastLlmSpillLoopReadBudgetMs), so the loop's 250 ms stop-file cadence is kept.
 function Invoke-FastLlmSpillCheckTick {
-    param($Previous, [datetime] $Now, [datetime] $NextDueUtc, [string] $Luid, $Process, [scriptblock] $Reader, [scriptblock] $Reidentify)
+    param($Previous, [datetime] $Now, [datetime] $NextDueUtc, [string] $Luid, $Process, [scriptblock] $Reader, [scriptblock] $Reidentify, $Allowance)
     if ($Now -lt $NextDueUtc) { return $null }
     $sample = Read-FastLlmSpillSample -Luid $Luid -Process $Process -BudgetMs ([int] $script:FastLlmSpillLoopReadBudgetMs) -Reader $Reader
     $newLuid = $null
@@ -239,7 +262,7 @@ function Invoke-FastLlmSpillCheckTick {
         }
         catch { $null = $_ }
     }
-    $step = Step-FastLlmSpillCheck -Previous $Previous -Sample $sample -Now $Now
+    $step = Step-FastLlmSpillCheck -Previous $Previous -Sample $sample -Now $Now -Allowance $Allowance
     $step | Add-Member -NotePropertyName nextDueUtc -NotePropertyValue $Now.AddSeconds([int] $script:FastLlmSpillCheckIntervalSeconds)
     if ($null -ne $newLuid) { $step | Add-Member -NotePropertyName luid -NotePropertyValue $newLuid }
     return $step
@@ -247,30 +270,32 @@ function Invoke-FastLlmSpillCheckTick {
 
 # The first check, once, right after the self-test (so the KV buffer exists). Never throws.
 function Invoke-FastLlmSpillCheckInitial {
-    param([string] $Luid, $Process, [scriptblock] $Reader)
+    param([string] $Luid, $Process, [scriptblock] $Reader, $Allowance)
     $sample = Read-FastLlmSpillSample -Luid $Luid -Process $Process -BudgetMs ([int] $script:FastLlmSpillFirstReadBudgetMs) -Reader $Reader
-    return (Step-FastLlmSpillCheck -Previous $null -Sample $sample -Now (Get-Date).ToUniversalTime())
+    return (Step-FastLlmSpillCheck -Previous $null -Sample $sample -Now (Get-Date).ToUniversalTime() -Allowance $Allowance)
 }
 
 # The first check for a start: resolves the LUID, then reads once. Returns the step with the LUID kept as 'luid' for the loop's re-checks.
 function Invoke-FastLlmSpillCheckAtReady {
     param($Plan, [string] $InstallRoot, $KnownLuid, $BarDecision, $Process, [scriptblock] $Reader, [scriptblock] $Enumerator, [scriptblock] $Clock)
     $found = @{}
+    $allowance = Get-FastLlmSpillStagingAllowance -Plan $Plan -BarDecision $BarDecision
     $luid = Get-FastLlmSpillCheckLuid -Plan $Plan -InstallRoot $InstallRoot -KnownLuid $KnownLuid -BarDecision $BarDecision -Process $Process -Reader $Reader -Enumerator $Enumerator -Clock $Clock -Found $found
     if ($null -ne $found['sample']) {
         # The identifying read is the first read: the process was already read on the selected adapter inside the first-read budget.
-        $step = Step-FastLlmSpillCheck -Previous $null -Sample $found['sample'] -Now (Get-Date).ToUniversalTime()
+        $step = Step-FastLlmSpillCheck -Previous $null -Sample $found['sample'] -Now (Get-Date).ToUniversalTime() -Allowance $allowance
     }
-    else { $step = Invoke-FastLlmSpillCheckInitial -Luid ([string] $luid) -Process $Process -Reader $Reader }
+    else { $step = Invoke-FastLlmSpillCheckInitial -Luid ([string] $luid) -Process $Process -Reader $Reader -Allowance $allowance }
     # A LUID that came from the private cache and whose first read failed may be stale: drop the cache, collect once (fresh), read once
     # more. Never more than one retry.
     if ($found['luidSource'] -ceq 'cache' -and $null -ne $step.spillCheck.error) {
         Remove-FastLlmSpillLuidCache -InstallRoot $InstallRoot
         $retry = @{}
         $luid = Get-FastLlmSpillCheckLuid -Plan $Plan -InstallRoot $InstallRoot -KnownLuid $KnownLuid -BarDecision $BarDecision -Process $Process -Reader $Reader -Enumerator $Enumerator -Clock $Clock -Found $retry -NoCache
-        $step = Invoke-FastLlmSpillCheckInitial -Luid ([string] $luid) -Process $Process -Reader $Reader
+        $step = Invoke-FastLlmSpillCheckInitial -Luid ([string] $luid) -Process $Process -Reader $Reader -Allowance $allowance
     }
     $step | Add-Member -NotePropertyName luid -NotePropertyValue ([string] $luid)
+    $step | Add-Member -NotePropertyName allowance -NotePropertyValue $allowance
     return $step
 }
 

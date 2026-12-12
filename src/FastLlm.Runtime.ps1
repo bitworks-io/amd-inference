@@ -1697,6 +1697,7 @@ function Invoke-FastLlmSupervisedServer {
         if ($null -eq $spillStep) { $spillStep = Invoke-FastLlmSpillCheckAtReady -Plan $Plan -InstallRoot $InstallRoot -KnownLuid $spillBindingLuid -BarDecision $state.vulkanMemoryPolicy -Process $hostProcess.Process }
         $state.spillCheck = $spillStep.spillCheck
         $spillLuid = [string] $spillStep.luid
+        $spillAllowance = $spillStep.allowance
         Add-FastLlmRunLogEvent -InstallRoot $InstallRoot -State $state -Event 'spill-check' -Fields { Get-FastLlmSpillCheckEventFields -Step $spillStep }
         # A run that is the outcome of a switch says so in the same write that says ready: ok for the target, failed-restored for the one restore.
         # Every gate above was passed first, exactly as for any other start.
@@ -1839,7 +1840,7 @@ function Invoke-FastLlmSupervisedServer {
             }
             # The GPU memory re-check, every 60 s. The read is time-boxed (200 ms), so the stop file above is still seen within one pass.
             # Only a change of state is logged and printed; the status always carries the latest numbers.
-            $spillTick = Invoke-FastLlmSpillCheckTick -Previous $state.spillCheck -Now (Get-Date).ToUniversalTime() -NextDueUtc $spillNextCheck -Luid $spillLuid -Process $hostProcess.Process -Reidentify $spillReidentify
+            $spillTick = Invoke-FastLlmSpillCheckTick -Previous $state.spillCheck -Now (Get-Date).ToUniversalTime() -NextDueUtc $spillNextCheck -Luid $spillLuid -Process $hostProcess.Process -Reidentify $spillReidentify -Allowance $spillAllowance
             if ($null -ne $spillTick) {
                 $spillNextCheck = $spillTick.nextDueUtc
                 if ($null -ne $spillTick.PSObject.Properties['luid']) { $spillLuid = [string] $spillTick.luid }

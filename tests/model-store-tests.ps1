@@ -18,7 +18,8 @@ try {
     $smallDir=Join-Path $work 'small-catalog'
     New-Item -ItemType Directory -Path $smallDir -Force | Out-Null
     $doc=Get-Content -LiteralPath $realCatalog -Raw | ConvertFrom-Json
-    foreach($m in @($doc.models)){ $m.sizeBytes=[int64]4096 }
+    # Tiny sizes; vulkanStagingBytes (optional, must be <= sizeBytes) is dropped so the copy stays a valid catalog.
+    foreach($m in @($doc.models)){ $m.sizeBytes=[int64]4096; if($m.PSObject.Properties['vulkanStagingBytes']){ $m.PSObject.Properties.Remove('vulkanStagingBytes') } }
     $smallCatalog=Join-Path $smallDir 'catalog.json'
     Write-Utf8 $smallCatalog ($doc | ConvertTo-Json -Depth 20)
     $catalogDoc=Get-Content -LiteralPath $smallCatalog -Raw | ConvertFrom-Json

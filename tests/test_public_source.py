@@ -424,7 +424,7 @@ class PublicSourceTests(unittest.TestCase):
         staged = self.base / "real-staged"
         manifest = STAGE.stage(SCRIPT.parents[1], staged,
                                public_tree=not (SCRIPT.parents[1] / "ops").exists())
-        catalog_digest = "f80159beaa90b53a4ed452cfb433884cc586bbb2accd7f7145d2f84ca7161041"
+        catalog_digest = "1b956ceb29de1d4e78088443c83ad751f1d6ce59da958f1b6beb973f8feca0e4"
         self.assertEqual(hashlib.sha256((staged / "config/catalog.json").read_bytes()).hexdigest(), catalog_digest)
         subprocess.run(["git", *GIT_NO_BACKGROUND, "init", "-q", str(staged)], check=True)
         subprocess.run(["git", *GIT_NO_BACKGROUND, "-C", str(staged), "-c", "core.autocrlf=false", "add", "."], check=True)

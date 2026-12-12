@@ -1,6 +1,6 @@
 {
   "inputs": {
-    "config/catalog.json": "f80159beaa90b53a4ed452cfb433884cc586bbb2accd7f7145d2f84ca7161041",
+    "config/catalog.json": "1b956ceb29de1d4e78088443c83ad751f1d6ce59da958f1b6beb973f8feca0e4",
     "config/components.json": "6183105bedffec0e3e8b91020fb77548f0478463fffcd1d0a253ccbee65b0684",
     "config/gpu-variants.json": "cbbc815150015687ce736e53ba90311d72cbceb9e47e3f61526197ddf890a7d2",
     "data/bitworks-experimental-recipes.json": "93056c1341e7abb8b8febaa997c37aa3e2846fbb7a45703c0c33b713718b0fe2",
