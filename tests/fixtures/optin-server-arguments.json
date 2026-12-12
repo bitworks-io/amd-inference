@@ -1,6 +1,6 @@
 {
   "schema": "fastllm.optin-arguments-golden.v1",
-  "catalogSha256": "f80159beaa90b53a4ed452cfb433884cc586bbb2accd7f7145d2f84ca7161041",
+  "catalogSha256": "1b956ceb29de1d4e78088443c83ad751f1d6ce59da958f1b6beb973f8feca0e4",
   "servingProfilesSha256": "959162404e6d9f279e2b6091628538176f504ae208b005406306aeb452e17fb3",
   "rows": [
     {

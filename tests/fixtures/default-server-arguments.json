@@ -1,7 +1,7 @@
 {
   "schema": "fastllm.default-arguments-golden.v1",
-  "baseCommit": "382ec99034d345e1ebd9ac0bdd8e7445769fc341",
-  "catalogSha256": "f80159beaa90b53a4ed452cfb433884cc586bbb2accd7f7145d2f84ca7161041",
+  "baseCommit": "061692800761bf564c8a5b699988ec0243217b6b",
+  "catalogSha256": "1b956ceb29de1d4e78088443c83ad751f1d6ce59da958f1b6beb973f8feca0e4",
   "hipRecipeCoverage": "fallback-vulkan-rows-pinned-to-components-tests: a HIP recipe plan under -NoEngineExecution fails typed (fixture-plan-cannot-probe-engine) and the planner returns the fallback recipe, and the HIP component check hashes at Full depth, so no fake tree is accepted without product changes; the suite pins the recipe rows to the arrays in tests/components-tests.ps1 and the HIP pin stays there.",
   "rows": [
     {
