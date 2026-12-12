@@ -37,7 +37,7 @@ Check ($r.state -ceq 'unknown' -and $r.error -ceq 'no-data') 'a sample with neit
 $r = InModule { param($n) ConvertTo-FastLlmSpillCheck -Sample $null -Now $n } @($t0)
 Check ($r.state -ceq 'unknown') 'no sample at all is unknown'
 $names = @($r.PSObject.Properties.Name)
-Check (($names -join ',') -ceq 'state,sharedMiB,dedicatedMiB,floorMiB,checkedAtUtc,error') 'the status block has exactly the specified fields in order'
+Check (($names -join ',') -ceq 'state,sharedMiB,dedicatedMiB,floorMiB,checkedAtUtc,error,allowanceMiB,allowanceSource') 'the status block has exactly the specified fields in order'
 
 # ---- the reader: no LUID, no process, throwing reader, off Windows ----
 $reader = { param($l, $p, $b) [pscustomobject]@{ SharedBytes = [uint64](49 * 1048576); DedicatedBytes = [uint64](9000 * 1048576); Error = $null } }
@@ -259,7 +259,7 @@ $step = HipAtReady @($adapterA, $adapterB) (HipReader @{ $adapterA = @((64 * $Mi
 Check ($step.spillCheck.state -ceq 'unknown' -and $step.luid -ceq '') 'no adapter over 1 GiB stays unknown'
 $step = HipAtReady @() (HipReader @{})
 Check ($step.spillCheck.state -ceq 'unknown') 'no adapters stays unknown'
-Check (($step.spillCheck.PSObject.Properties.Name -join ',') -ceq 'state,sharedMiB,dedicatedMiB,floorMiB,checkedAtUtc,error') 'a HIP status block has exactly the same fields as before'
+Check (($step.spillCheck.PSObject.Properties.Name -join ',') -ceq 'state,sharedMiB,dedicatedMiB,floorMiB,checkedAtUtc,error,allowanceMiB,allowanceSource') 'a HIP status block has the same fields as before plus the two allowance fields'
 $luidOnly = InModule { param($pl, $p, $e, $rd) Get-FastLlmSpillCheckLuid -Plan $pl -InstallRoot 'x' -KnownLuid $null -Process $p -Reader $rd -Enumerator $e } @($hipPlan, $self, { @('0000000000001234') }, (HipReader @{ '0000000000001234' = @((2 * $GiBytes), 0) }))
 Check ($luidOnly -ceq '0000000000001234') 'the LUID function returns the selected adapter for a non-Vulkan plan'
 $known2 = InModule { param($pl, $p, $e) Get-FastLlmSpillCheckLuid -Plan $pl -InstallRoot 'x' -KnownLuid '000000000000AB12' -Process $p -Enumerator $e } @($hipPlan, $self, { throw 'enumerator must not run for a known LUID' })
@@ -312,6 +312,93 @@ Check ((Format-FastLlmUiReadyStatus -State $unknownState) -ceq 'Ready - API smok
 Check ((Format-FastLlmUiReadyStatus -State ([pscustomobject]@{ phase = 'ready' })) -ceq 'Ready - API smoke tests passed; GPU residency/performance unqualified.') 'a status from an older run adds no spill text'
 Check ((Format-FastLlmUiBackgroundReadyStatus -Text 'Ready background inference attached.' -State $spilledState) -clike "Ready background inference attached. Part of the model's memory spilled*") 'an attached background run shows the spill text from its status'
 Check ((Format-FastLlmUiBackgroundReadyStatus -Text 'Ready background inference attached.' -State $null) -ceq 'Ready background inference attached.') 'a background run without a status adds nothing'
+
+# ---- the staging allowance (Vulkan Resizable BAR mitigation on a verified engine) ----
+function NewPlan($Engine = 'b10698', $Staging = [int64]834355200, [bool]$WithField = $true) {
+    $model = [pscustomobject]@{ id = 'qwen3.5-9b-q4-k-m' }
+    if ($WithField) { $model | Add-Member -NotePropertyName vulkanStagingBytes -NotePropertyValue $Staging }
+    [pscustomobject]@{ engineVersion = $Engine; model = $model }
+}
+function Allow($Plan, $Bar) { InModule { param($p, $b) Get-FastLlmSpillStagingAllowance -Plan $p -BarDecision $b } @($Plan, $Bar) }
+function Convert2($Sample, $Allowance) { InModule { param($s, $n, $a) ConvertTo-FastLlmSpillCheck -Sample $s -Now $n -Allowance $a } @($Sample, $t0, $Allowance) }
+$barOn = [pscustomobject]@{ effective = 'on' }
+$stagingBytes = [uint64]834355200
+$floorBytes = [uint64](256 * 1048576)
+
+# T1: mitigation on, verified engine, the measured model
+$a = Allow (NewPlan) $barOn
+Check ($a.bytes -eq $stagingBytes -and $a.source -ceq 'catalog') 'T1 the allowance is the catalog value when the mitigation is on and the engine is verified'
+$r = Convert2 (Sample 862.4 5605.6) $a
+Check ($r.state -ceq 'ok' -and $r.allowanceMiB -eq 795.7 -and $r.allowanceSource -ceq 'catalog' -and $r.sharedMiB -eq 862.4) 'T1 the measured 862.4 MiB shared is ok with the allowance, and the block says so'
+# T2: a real demotion on top of the staging buffer
+$r = Convert2 (Sample 1374.4 5605.6) $a
+Check ($r.state -ceq 'spilled') 'T2 a real 512 MiB demotion on top of the staging buffer is still spilled'
+# T3: mitigation off, whatever the catalog says
+foreach ($bar in @([pscustomobject]@{ effective = 'off' }, [pscustomobject]@{ effective = 'not-applicable' }, $null, [pscustomobject]@{ effective = 'ON' })) {
+    $off = Allow (NewPlan) $bar
+    Check ($off.bytes -eq 0 -and $off.source -ceq 'mitigation-off') 'T3 no allowance unless the mitigation is exactly on'
+    $r = Convert2 (Sample 256) $off
+    Check ($r.state -ceq 'ok' -and $r.allowanceMiB -eq 0 -and $r.allowanceSource -ceq 'mitigation-off') 'T3 exactly 256 MiB is ok without an allowance'
+    $r = Convert2 ([pscustomobject]@{ SharedBytes = $floorBytes + 1; DedicatedBytes = [uint64]1; Error = $null }) $off
+    Check ($r.state -ceq 'spilled') 'T3 256 MiB plus one byte is spilled without an allowance'
+}
+$r = Convert2 (Sample 256) $null
+Check ($r.state -ceq 'ok' -and $r.allowanceMiB -eq 0 -and $r.allowanceSource -ceq 'mitigation-off') 'T3 no allowance object means 0 bytes, mitigation-off'
+$r = Convert2 ([pscustomobject]@{ SharedBytes = $floorBytes + 1; DedicatedBytes = [uint64]1; Error = $null }) $null
+Check ($r.state -ceq 'spilled') 'T3 no allowance object keeps the byte-identical floor'
+Check ((InModule { param($s, $n) ConvertTo-FastLlmSpillCheck -Sample $s -Now $n } @((Sample 862.4), $t0)).state -ceq 'spilled') 'T3 the old call shape (no -Allowance) still uses the strict floor'
+$names = @((Convert2 (Sample 10) $null).PSObject.Properties.Name)
+Check (($names -join ',') -ceq 'state,sharedMiB,dedicatedMiB,floorMiB,checkedAtUtc,error,allowanceMiB,allowanceSource') 'the block gains allowanceMiB and allowanceSource after the existing fields'
+# T4: the catalog field is missing or invalid: fail closed
+$planNoField = NewPlan -WithField $false
+$bad = @($planNoField, (NewPlan -Staging ([int64]0)), (NewPlan -Staging ([int64]-1)), (NewPlan -Staging 'big'), (NewPlan -Staging 1.5), (NewPlan -Staging $null))
+foreach ($p in $bad) {
+    $m = Allow $p $barOn
+    Check ($m.bytes -eq 0 -and $m.source -ceq 'catalog-missing') 'T4 a missing or invalid catalog field gives no allowance (catalog-missing)'
+    $r = Convert2 (Sample 300) $m
+    Check ($r.state -ceq 'spilled' -and $r.allowanceSource -ceq 'catalog-missing') 'T4 300 MiB shared is spilled with the strict floor'
+}
+Check ((Allow ([pscustomobject]@{ engineVersion = 'b10698' }) $barOn).source -ceq 'catalog-missing') 'T4 a plan without a model is catalog-missing'
+# T5: the boundary is on bytes
+$r = Convert2 ([pscustomobject]@{ SharedBytes = $floorBytes + $stagingBytes; DedicatedBytes = [uint64]1; Error = $null }) $a
+Check ($r.state -ceq 'ok') 'T5 shared exactly at floor plus allowance is ok'
+$r = Convert2 ([pscustomobject]@{ SharedBytes = $floorBytes + $stagingBytes + 1; DedicatedBytes = [uint64]1; Error = $null }) $a
+Check ($r.state -ceq 'spilled') 'T5 one byte over floor plus allowance is spilled'
+# T6: an engine that is not verified
+$e = Allow (NewPlan -Engine 'b99999') $barOn
+Check ($e.bytes -eq 0 -and $e.source -ceq 'engine-not-verified') 'T6 an engine that is not verified gets no allowance'
+Check ((Allow (NewPlan -Engine 'B10698') $barOn).source -ceq 'engine-not-verified') 'T6 the engine comparison is case-sensitive'
+# 4 GB fixtures
+$a4 = [pscustomobject]@{ bytes = [uint64]521472000; source = 'catalog' }
+Check ((Convert2 (Sample 550) $a4).state -ceq 'ok') '4B model with tied embeddings: 550 MiB shared is ok with its allowance'
+$a2 = [pscustomobject]@{ bytes = [uint64]417177600; source = 'catalog' }
+Check ((Convert2 (Sample 450) $a2).state -ceq 'ok') '2B model: 450 MiB shared is ok with its allowance'
+# the step and the tick carry the allowance
+$step = InModule { param($s, $n, $al) Step-FastLlmSpillCheck -Previous $null -Sample $s -Now $n -Allowance $al } @((Sample 862.4 5605.6), $t0, $a)
+Check ($step.spillCheck.state -ceq 'ok' -and $step.spillCheck.allowanceSource -ceq 'catalog') 'the detector step passes the allowance through'
+$goodReader = { param($l, $p, $b) [pscustomobject]@{ SharedBytes = [uint64](862.4 * 1048576); DedicatedBytes = [uint64](5605.6 * 1048576); Error = $null } }
+$highReader = { param($l, $p, $b) [pscustomobject]@{ SharedBytes = [uint64]((862.4 + 600) * 1048576); DedicatedBytes = [uint64](5005.6 * 1048576); Error = $null } }
+$tick = InModule { param($n, $l, $p, $rd, $al) Invoke-FastLlmSpillCheckTick -Previous $null -Now $n -NextDueUtc $n -Luid $l -Process $p -Reader $rd -Allowance $al } @($t0, $luid, $self, $goodReader, $a)
+Check ($tick.spillCheck.state -ceq 'ok' -and $tick.spillCheck.sharedMiB -eq 862.4) 'T-tick a tick with the same allowance keeps the measured numbers ok'
+$tick2 = InModule { param($pv, $n, $l, $p, $rd, $al) Invoke-FastLlmSpillCheckTick -Previous $pv -Now $n -NextDueUtc $n -Luid $l -Process $p -Reader $rd -Allowance $al } @($tick.spillCheck, $t0.AddSeconds(60), $luid, $self, $highReader, $a)
+Check ($tick2.spillCheck.state -ceq 'spilled' -and $tick2.event -ceq 'spill-check-changed') 'T-tick a later tick with 600 MiB more is spilled, a state change'
+$tick3 = InModule { param($n, $l, $p, $rd) Invoke-FastLlmSpillCheckTick -Previous $null -Now $n -NextDueUtc $n -Luid $l -Process $p -Reader $rd } @($t0, $luid, $self, $goodReader)
+Check ($tick3.spillCheck.state -ceq 'spilled') 'T-tick a tick without an allowance stays strict'
+# the Ready check computes the allowance once and returns it; the supervisor passes the same one to the tick
+$ready = InModule { param($pl, $b, $rd, $p) Invoke-FastLlmSpillCheckAtReady -Plan $pl -InstallRoot 'unused' -KnownLuid '000000000000c780' -BarDecision $b -Process $p -Reader $rd } @((NewPlan), $barOn, $goodReader, $self)
+Check ($ready.spillCheck.state -ceq 'ok' -and $ready.allowance.bytes -eq $stagingBytes -and $ready.allowance.source -ceq 'catalog') 'the Ready check applies the allowance and returns it on the step'
+$readyOff = InModule { param($pl, $b, $rd, $p) Invoke-FastLlmSpillCheckAtReady -Plan $pl -InstallRoot 'unused' -KnownLuid '000000000000c780' -BarDecision $b -Process $p -Reader $rd } @((NewPlan), $null, $goodReader, $self)
+Check ($readyOff.spillCheck.state -ceq 'spilled' -and $readyOff.allowance.bytes -eq 0) 'the Ready check without the mitigation stays strict'
+$runtimeText = Get-Content -LiteralPath (Join-Path $root 'src/FastLlm.Runtime.ps1') -Raw
+Check ($runtimeText -match 'Invoke-FastLlmSpillCheckTick[^\r\n]*-Allowance \$spillAllowance') 'the supervisor passes the Ready allowance to every tick'
+# the mmap premise: no golden argument row turns mmap or host-visible memory off
+foreach ($fixture in 'default-server-arguments.json', 'optin-server-arguments.json') {
+    $text = Get-Content -LiteralPath (Join-Path $root "tests/fixtures/$fixture") -Raw
+    Check ($text.Contains('"--')) "the $fixture fixture holds argument rows"
+    foreach ($flag in '--no-mmap', '--mmap', '--load-mode', '-lm', '--direct-io', '-dio', '--no-host') {
+        Check (-not $text.Contains('"' + $flag + '"')) "the $fixture fixture has no $flag argument"
+    }
+}
 
 # ---- no Get-Counter, no admin, no permission changes anywhere in the product ----
 $offenders = @()
