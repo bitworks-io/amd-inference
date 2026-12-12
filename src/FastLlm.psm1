@@ -260,7 +260,8 @@ function Get-FastLlmCatalog {
             [int] (Get-FastLlmRequiredProperty -Object $model -Name 'contextSize' -Label "Model '$modelId'") -le 0) {
             throw "Model '$modelId' has invalid size, hash, memory, or context metadata."
         }
-        # vulkanStagingBytes is optional: the largest tensor llama.cpp uploads through its host-visible staging buffer (tools/vulkan-staging-bytes.py).
+        # vulkanStagingBytes is optional: the largest tensor llama.cpp uploads through its host-visible staging buffer, computed offline
+        # from the model's GGUF header by a repository tool that is not part of the release.
         $stagingProperty = $model.PSObject.Properties['vulkanStagingBytes']
         if ($stagingProperty) {
             $stagingValue = $stagingProperty.Value
