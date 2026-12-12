@@ -101,7 +101,11 @@ try {
     $stagingBad=[ordered]@{ 'zero'=0; 'negative'=-1; 'a string'='x'; 'a numeric string'='123'; 'a float'=1.5; 'sizeBytes plus one'=($stagingSize+1); 'a boolean'=$true }
     foreach($label in @($stagingBad.Keys)){
         $value=$stagingBad[$label]
-        $badStaging=New-CatalogCopy ('staging-bad-'+[Guid]::NewGuid().ToString('N')) { param($d) Set-Staging $d $value }.GetNewClosure()
+        # No GetNewClosure: New-CatalogCopy runs the block in-process (& $Change), so $value and Set-Staging resolve as on the lines above.
+        # A closure's new module scope cannot see the script-scope Set-Staging under Windows PowerShell 5.1.
+        $badStaging=New-CatalogCopy ('staging-bad-'+[Guid]::NewGuid().ToString('N')) { param($d) Set-Staging $d $value }
+        $written=@((Get-Content -LiteralPath $badStaging -Raw | ConvertFrom-Json).models | Where-Object { $_.id -eq $stagingId })[0].vulkanStagingBytes
+        Check ([string]$written -ceq [string]$value) "validation fixture: the $label copy carries the intended value (got: $written)"
         $thrown=Get-Thrown { Get-FastLlmCatalog -CatalogPath $badStaging }
         Check ($null -ne $thrown -and [string]$thrown.Message -ceq $stagingMessage) "validation: vulkanStagingBytes $label is refused for that rule (got: $(if($thrown){$thrown.Message}else{'no error'}))"
     }
