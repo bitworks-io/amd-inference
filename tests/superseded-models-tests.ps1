@@ -84,6 +84,30 @@ try {
     $withoutField=New-CatalogCopy 'plain' { param($d) foreach($m in @($d.models)){ if($m.PSObject.Properties['supersededBy']){ $m.PSObject.Properties.Remove('supersededBy') } } }
     Check ($null -eq (Get-Thrown { Get-FastLlmCatalog -CatalogPath $withoutField })) 'validation: supersededBy is optional'
 
+    # vulkanStagingBytes: optional; when present an int/long, > 0 and <= sizeBytes.
+    $stagingId='qwen3.5-9b-q4-k-m'
+    $stagingSize=[int64](Get-Model $realCatalog $stagingId).sizeBytes
+    $stagingMessage="Model '$stagingId' has invalid vulkanStagingBytes."
+    function Set-Staging($d,$value){
+        $m=Get-Model $d $stagingId
+        if($m.PSObject.Properties['vulkanStagingBytes']){ $m.vulkanStagingBytes=$value } else { $m | Add-Member -NotePropertyName vulkanStagingBytes -NotePropertyValue $value }
+    }
+    $stagingValid=New-CatalogCopy 'staging-valid' { param($d) Set-Staging $d 123456789 }
+    Check ($null -eq (Get-Thrown { Get-FastLlmCatalog -CatalogPath $stagingValid })) 'validation: a positive integer vulkanStagingBytes within sizeBytes loads'
+    $stagingAtSize=New-CatalogCopy 'staging-at-size' { param($d) Set-Staging $d $stagingSize }
+    Check ($null -eq (Get-Thrown { Get-FastLlmCatalog -CatalogPath $stagingAtSize })) 'validation: vulkanStagingBytes equal to sizeBytes loads'
+    $stagingAbsent=New-CatalogCopy 'staging-absent' { param($d) foreach($m in @($d.models)){ if($m.PSObject.Properties['vulkanStagingBytes']){ $m.PSObject.Properties.Remove('vulkanStagingBytes') } } }
+    Check ($null -eq (Get-Thrown { Get-FastLlmCatalog -CatalogPath $stagingAbsent })) 'validation: vulkanStagingBytes is optional'
+    $stagingBad=[ordered]@{ 'zero'=0; 'negative'=-1; 'a string'='x'; 'a numeric string'='123'; 'a float'=1.5; 'a whole float'=2.0; 'sizeBytes plus one'=($stagingSize+1); 'a boolean'=$true }
+    foreach($label in @($stagingBad.Keys)){
+        $value=$stagingBad[$label]
+        $badStaging=New-CatalogCopy ('staging-bad-'+[Guid]::NewGuid().ToString('N')) { param($d) Set-Staging $d $value }.GetNewClosure()
+        $thrown=Get-Thrown { Get-FastLlmCatalog -CatalogPath $badStaging }
+        Check ($null -ne $thrown -and [string]$thrown.Message -ceq $stagingMessage) "validation: vulkanStagingBytes $label is refused for that rule (got: $(if($thrown){$thrown.Message}else{'no error'}))"
+    }
+    $stagingPlan=Get-FastLlmPlan -Hardware (Read-FastLlmJson -Path (Join-Path $fixtures 'rx-7900-xtx-24gb.json')) -CatalogPath $realCatalogPath -InstallRoot (Join-Path $work 'plan-install') -NoEngineExecution -ModelId $stagingId
+    Check ($stagingPlan.model.id -ceq $stagingId -and $stagingPlan.model.vulkanStagingBytes -eq 834355200) 'the plan for a catalog model with vulkanStagingBytes carries it on plan.model'
+
     # ---- b. planner ---------------------------------------------------------------------------------------------------------------------------
     function Get-FixturePlan([string]$Fixture,[string]$CatalogPath,[hashtable]$Extra=@{}){
         $hardware=Read-FastLlmJson -Path (Join-Path $fixtures $Fixture)
