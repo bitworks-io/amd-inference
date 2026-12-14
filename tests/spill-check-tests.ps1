@@ -7,7 +7,7 @@ $root = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $root 'src/FastLlm.psm1') -Force
 $module = Get-Module FastLlm
 $script:count = 0
-function Check([bool]$Condition, [string]$Message) { if (-not $Condition) { throw "FAIL: $Message" }; $script:count++ }
+function Check([bool]$Condition, [string]$Message) { if (-not $Condition) { throw "FAIL: $Message" }; $script:count++; Write-Host "PASS: $Message" }
 function InModule([scriptblock]$Block, [object[]]$Arguments = @()) { & $module $Block @Arguments }
 $MiB = 1048576
 $luid = '000000000000c780'
